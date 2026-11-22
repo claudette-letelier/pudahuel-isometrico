@@ -2,3 +2,4 @@ data/raw/
 node_modules/
 __pycache__/
 *.pyc
+TRASPASO.md

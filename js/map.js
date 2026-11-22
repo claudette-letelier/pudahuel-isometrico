@@ -17,6 +17,192 @@ const WALL = [
 ];
 const WIDTHS = [18, 15, 13, 11, 8.5, 7, 5.5, 5];
 
+// Plaza de Armas (OSM way 205164386). The walks and the amphitheater sit inside this ring.
+const PLAZA = [
+  [-30.5, 46.4],
+  [-38.4, 40.9],
+  [-60.4, -40.9],
+  [-1.5, -49.7],
+  [-6.2, -72.4],
+  [-11.9, -97.4],
+  [-14.4, -128.6],
+  [97.1, -126],
+  [102.5, -92.2],
+  [97.2, -81.9],
+  [72.2, -82.9],
+  [66.2, -78.5],
+  [57.3, -78.9],
+  [44.5, 49.7],
+];
+const PLAZA_WALK = [12, -18];
+const PLAZA_BOWL = [36, -102];
+
+// Persa Teniente Cruz (OSM way 301583937, landuse=retail). A long yard of stalls along the avenue.
+const PERSA = [
+  [982.5, 52.7],
+  [982.1, 63.8],
+  [935.4, 63.9],
+  [935.2, -228.7],
+  [947.4, -228.7],
+  [947.4, -358.4],
+  [962.5, -359.1],
+  [962.6, -486.9],
+  [966.6, -487.3],
+  [987.5, -487.3],
+  [987.5, -522.5],
+  [1007.5, -522.6],
+  [1005.7, -468.4],
+  [1009.9, -468.5],
+  [1008.5, -450.2],
+  [1003.1, -451.4],
+  [999.2, -377.7],
+  [1003.8, -377.3],
+  [1002.9, -356.7],
+  [994.8, -357.1],
+  [989.3, -244.2],
+  [995.6, -244.3],
+  [994.6, -220.5],
+  [989.4, -220.7],
+  [984.4, -106],
+  [989.6, -105.7],
+  [987.3, -78.7],
+  [981.4, -78.9],
+  [976.6, 52.5],
+];
+const STALL = [
+  [0.24, 0.43, 0.61],
+  [0.91, 0.89, 0.85],
+  [0.85, 0.47, 0.18],
+  [0.31, 0.54, 0.3],
+  [0.76, 0.23, 0.2],
+];
+const PERSA_PAVE = [0.47, 0.46, 0.44];
+const PERSA_CURB = [0.78, 0.76, 0.7];
+const TILE = [0.71, 0.34, 0.22];
+const TILE_DARK = [0.58, 0.28, 0.19];
+const WALL_HOUSE = [0.91, 0.87, 0.8];
+const LAWN = [
+  [0.62, 0.73, 0.42],
+  [0.57, 0.69, 0.39],
+];
+
+function inCasco(x, y) {
+  return x > -180 && x < 1400 && y > -1680 && y < 240;
+}
+
+// Barrios, as in Talca (METODOLOGIA §8): Voronoi cells from jittered seeds every BAR_G m. A whole block goes to
+// the barrio of its centroid, so the style changes at a street and never in the middle of a block. Each barrio draws
+// a recipe by its distance to the plaza: antiguo (tile roofs, lawns) near it, poblacion (zinc, bare yards) and villa
+// (one roof colour for the whole barrio) further out.
+const BAR_G = 280;
+const ZINC = [
+  [0.56, 0.6, 0.62],
+  [0.66, 0.69, 0.7],
+  [0.5, 0.53, 0.54],
+  [0.6, 0.63, 0.63],
+];
+const ZINC_ACCENT = [
+  [0.62, 0.4, 0.3],
+  [0.45, 0.55, 0.64],
+  [0.5, 0.6, 0.45],
+];
+const VILLA_ROOFS = [TILE, [0.55, 0.36, 0.29], [0.5, 0.53, 0.54], [0.62, 0.45, 0.33]];
+const YARD_EARTH = [
+  [0.74, 0.67, 0.52],
+  [0.68, 0.64, 0.5],
+  [0.78, 0.72, 0.58],
+];
+
+function hash2(a, b, s) {
+  const v = Math.sin(a * 127.1 + b * 311.7 + s * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+function barrioStyle(i, j) {
+  const sx = (i + 0.15 + hash2(i, j, 1) * 0.7) * BAR_G;
+  const sy = (j + 0.15 + hash2(i, j, 2) * 0.7) * BAR_G;
+  const d = Math.hypot(sx, sy);
+  const r = hash2(i, j, 3);
+  const kind = d < 1600 ? (r < 0.8 ? "antiguo" : "pob") : d < 3200 ? (r < 0.2 ? "antiguo" : r < 0.65 ? "pob" : "villa") : r < 0.15 ? "antiguo" : r < 0.55 ? "pob" : "villa";
+  const villaRoof = VILLA_ROOFS[Math.floor(hash2(i, j, 4) * VILLA_ROOFS.length)];
+  const villaWall = WALL[Math.floor(hash2(i, j, 5) * WALL.length)];
+  return { sx, sy, kind, villaRoof, villaWall, lawn: kind !== "pob" };
+}
+
+function makeBarrios(blocks) {
+  const cache = new Map();
+  const seedAt = (x, y) => {
+    const ci = Math.floor(x / BAR_G);
+    const cj = Math.floor(y / BAR_G);
+    let best = null;
+    let bestD = Infinity;
+    for (let i = ci - 1; i <= ci + 1; i += 1) {
+      for (let j = cj - 1; j <= cj + 1; j += 1) {
+        const key = `${i},${j}`;
+        let style = cache.get(key);
+        if (!style) {
+          style = barrioStyle(i, j);
+          cache.set(key, style);
+        }
+        const d = (style.sx - x) ** 2 + (style.sy - y) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = style;
+        }
+      }
+    }
+    return best;
+  };
+  const CELL = 200;
+  const grid = new Map();
+  const items = blocks.map((block) => {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of block.p) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+    const [cx, cy] = centroid(block.p);
+    const item = { ring: block.p, minX, minY, maxX, maxY, style: seedAt(cx, cy) };
+    for (let gx = Math.floor(minX / CELL); gx <= Math.floor(maxX / CELL); gx += 1) {
+      for (let gy = Math.floor(minY / CELL); gy <= Math.floor(maxY / CELL); gy += 1) {
+        const key = `${gx},${gy}`;
+        const list = grid.get(key);
+        if (list) list.push(item);
+        else grid.set(key, [item]);
+      }
+    }
+    return item;
+  });
+  const styleAt = (x, y) => {
+    const list = grid.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`);
+    if (list) {
+      for (const item of list) {
+        if (x < item.minX || x > item.maxX || y < item.minY || y > item.maxY) continue;
+        if (pointInRing(x, y, item.ring)) return item.style;
+      }
+    }
+    return seedAt(x, y);
+  };
+  return { styleAt, blockStyles: items.map((item) => item.style) };
+}
+
+function houseRoof(style, x, y, tall) {
+  if (tall) return null;
+  if (style.kind === "antiguo") return hash2(x, y, 6) < 0.3 ? TILE_DARK : TILE;
+  if (style.kind === "villa") return style.villaRoof;
+  const r = hash2(x, y, 7);
+  return r < 0.28 ? ZINC_ACCENT[Math.floor(hash2(x, y, 8) * ZINC_ACCENT.length)] : ZINC[Math.floor(hash2(x, y, 9) * ZINC.length)];
+}
+
+function houseWall(style, x, y) {
+  return style.kind === "villa" ? style.villaWall : style.kind === "antiguo" ? WALL_HOUSE : WALL[Math.floor(hash2(x, y, 10) * WALL.length)];
+}
+
 export const PIN_COLORS = {
   tribunales: "#e07a5f",
   notarial: "#e0b15a",
@@ -387,7 +573,13 @@ export class IsoMap {
       acc += elev.h[i];
       z[i] = relief(acc / 10);
     }
-    this.elev = { o: elev.o, s: elev.s, nx, ny, z };
+    let zmin = Infinity;
+    let zmax = -Infinity;
+    for (let i = 0; i < z.length; i += 1) {
+      if (z[i] < zmin) zmin = z[i];
+      if (z[i] > zmax) zmax = z[i];
+    }
+    this.elev = { o: elev.o, s: elev.s, nx, ny, z, zmin, zmax };
   }
 
   _inRing(x, y) {
@@ -418,12 +610,12 @@ export class IsoMap {
     const tx = fx - x0;
     const ty = fy - y0;
     const g = (ix, iy) => elev.z[iy * elev.nx + ix];
-    return (
-      g(x0, y0) * (1 - tx) * (1 - ty) +
-      g(x1, y0) * tx * (1 - ty) +
-      g(x0, y1) * (1 - tx) * ty +
-      g(x1, y1) * tx * ty
-    );
+    // Same triangles as _terrainMesh (diagonal from (i,j) to (i+1,j+1)). A bilinear sample differs from the mesh on
+    // warped cells, and flat layers just above the ground were cut by the terrain in diagonal stripes.
+    const z00 = g(x0, y0);
+    const z11 = g(x1, y1);
+    if (tx >= ty) return z00 + (g(x1, y0) - z00) * tx + (z11 - g(x1, y0)) * ty;
+    return z00 + (z11 - g(x0, y1)) * tx + (g(x0, y1) - z00) * ty;
   }
 
   _build(city) {
@@ -438,7 +630,10 @@ export class IsoMap {
     const built = new Bucket();
     const yard = [0.74, 0.68, 0.56];
     const park = [0.5, 0.62, 0.36];
-    const road = [0.97, 0.95, 0.88];
+    // Asphalt like Talca's (#65615D): the old cream road was indistinguishable from the pale sidewalks.
+    const road = [0.4, 0.39, 0.37];
+    const highway = [0.34, 0.33, 0.32];
+    const walkway = [0.88, 0.84, 0.75];
     const apron = [0.8, 0.77, 0.7];
     const rail = [0.42, 0.38, 0.35];
     const blue = [0.45, 0.62, 0.7];
@@ -464,13 +659,45 @@ export class IsoMap {
       if (item.k === "farm" || item.k === "orchard") this._plots(ground, item.p, plots, 0.08);
       else this._drape(ground, item.p, (coverColor[item.k] || coverColor.meadow)[index % (coverColor[item.k] || coverColor.meadow).length], 0.08);
     }
-    for (const block of city.blocks || []) this._drape(ground, block.p, block.k === "empty" ? park : yard, 0.18);
-    for (const ring of city.parks || []) this._drape(ground, ring, park, 0.28);
+    // One ground layer per block: two layers 4 cm apart (dirt under lawn) z-fight in diagonal stripes at this distance.
+    const barrios = makeBarrios(city.blocks || []);
+    const blocks = city.blocks || [];
+    for (let bi = 0; bi < blocks.length; bi += 1) {
+      const block = blocks[bi];
+      let color = block.k === "empty" ? park : yard;
+      if (block.k === "data") {
+        const style = barrios.blockStyles[bi];
+        const [bx, by] = centroid(block.p);
+        // Big blocks in the casco are parks and the school grounds (kept green); outside it they are rural land.
+        const lawn = inCasco(bx, by) ? true : style.lawn && ringArea(block.p) <= 80000;
+        if (lawn) color = LAWN[bi % LAWN.length];
+      }
+      this._drapeFine(ground, block.p, color, 0.2);
+    }
+    for (const ring of city.parks || []) this._drapeFine(ground, ring, park, 0.28, 6e6);
+    this._plaza(ground);
+    // The persa is an asphalt esplanade with pale curbs (Esri imagery): streets and sidewalks (0.5+) go over it.
+    // In 8 m cells: _drape only lifts the ring's vertices, and a 570 m lot would cut through the relief and bury the stalls.
+    for (let x = 930; x < 1012; x += 8) {
+      for (let y = -526; y < 68; y += 8) {
+        const piece = clipToRect(PERSA, x, y, x + 8, y + 8);
+        if (piece.length >= 3) this._drape(ground, piece, PERSA_PAVE, 0.42);
+      }
+    }
+    const curb = [];
+    for (let i = 0; i < PERSA.length; i += 1) {
+      const [ax, ay] = PERSA[i];
+      const [bx, by] = PERSA[(i + 1) % PERSA.length];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 8));
+      for (let k = 0; k < steps; k += 1) curb.push([ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps]);
+    }
+    curb.push(curb[0]);
+    this._ribbon(ground, curb, 1.2, PERSA_CURB, 0.46);
     for (const ring of city.airport || []) this._drape(ground, ring, apron, 0.16);
     for (const street of city.streets || []) {
       const width = WIDTHS[street.k] || 5;
-      const pale = street.k <= 1 ? [0.9, 0.88, 0.82] : road;
-      this._ribbon(ground, street.p, width + 4.4, [0.8, 0.76, 0.67], 0.5);
+      const pale = street.k <= 1 ? highway : road;
+      this._ribbon(ground, street.p, width + 4.4, walkway, 0.5);
       this._ribbon(ground, street.p, width, pale, 0.66);
       if (street.k <= 1) this._ribbon(ground, street.p, 1.7, [0.42, 0.52, 0.3], 0.74);
     }
@@ -486,18 +713,31 @@ export class IsoMap {
 
     for (const building of city.buildings || []) {
       const [cx, cy] = centroid(building.p);
+      if (pointInRing(cx, cy, PERSA)) continue;
       const base = this._height(cx, cy) - 1.2;
-      const roof = building.g ? [0.94, 0.95, 0.92] : ROOF[building.r % 4];
-      const wall = building.g ? [0.86, 0.88, 0.84] : WALL[building.r % 4];
+      const style = barrios.styleAt(cx, cy);
+      const houseScale = !building.g && building.h <= 8;
+      const roof = building.g ? [0.94, 0.95, 0.92] : houseScale ? houseRoof(style, cx, cy, false) : ROOF[building.r % 4];
+      const wall = building.g ? [0.86, 0.88, 0.84] : houseScale ? houseWall(style, cx, cy) : WALL[building.r % 4];
       this._prism(built, building.p, base, building.h + 1.2, roof, wall);
+      const rect = houseScale ? rectOf(building.p) : null;
+      if (rect) this._hip(built, rect.cx, rect.cy, rect.angle, rect.w, rect.d, base + building.h + 1.2, 0.2, style.kind === "pob" ? 0.18 : 0.27, roof);
     }
     const patios = [[0.74, 0.67, 0.52], [0.68, 0.7, 0.48], [0.78, 0.72, 0.58]];
     for (const house of city.houses || []) {
+      if (pointInRing(house.c[0], house.c[1], PERSA)) continue;
       const groundY = this._height(house.c[0], house.c[1]);
-      const patio = patios[house.r % patios.length];
+      const style = barrios.styleAt(house.c[0], house.c[1]);
+      const patio = style.lawn ? LAWN[house.r % LAWN.length] : patios[house.r % patios.length];
+      const roof = houseRoof(style, house.c[0], house.c[1], false);
+      const wall = houseWall(style, house.c[0], house.c[1]);
       this._box(ground, house.c[0], house.c[1], house.a, house.w + 1.2, house.d + 8, groundY, 0.16, patio, patio);
-      this._box(built, house.c[0], house.c[1], house.a, house.w, house.d, groundY - 0.8, house.h + 0.8, ROOF[house.r % 4], WALL[house.r % 4]);
+      this._box(built, house.c[0], house.c[1], house.a, house.w, house.d, groundY - 0.8, house.h + 0.8, roof, wall);
+      this._hip(built, house.c[0], house.c[1], house.a, house.w, house.d, groundY + house.h, 0.45, style.kind === "pob" ? 0.18 : 0.27, roof);
     }
+    this._yards(ground, city, barrios);
+    this._usos(ground, city);
+    this._casco(ground, built, city);
 
     const flat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const wet = new THREE.MeshLambertMaterial({
@@ -515,7 +755,8 @@ export class IsoMap {
     this.buildings = built.mesh(windowMaterial(this.uni));
     this.buildings.castShadow = true;
     this.buildings.receiveShadow = true;
-    this.trees = this._treeField(city.trees || []);
+    const trees = (city.trees || []).filter(([x, y]) => !pointInRing(x, y, PLAZA) && !pointInRing(x, y, PERSA) && !(this._noTrees || []).some((ring) => pointInRing(x, y, ring)));
+    this.trees = this._treeField(trees.concat(this._plazaTrees(), this._streetTrees || []));
     this.scene.add(this.terrain, this.edge, this.ground, this.waterMesh, this.buildings);
     if (this.trees) this.scene.add(this.trees);
   }
@@ -690,6 +931,249 @@ export class IsoMap {
     return mesh;
   }
 
+  _casco(ground, built, city) {
+    const cell = 22;
+    const occ = new Map();
+    const addOcc = (x, y) => {
+      const key = `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+      const list = occ.get(key);
+      if (list) list.push(x, y);
+      else occ.set(key, [x, y]);
+    };
+    const busy = (x, y, radius) => {
+      const ix = Math.floor(x / cell);
+      const iy = Math.floor(y / cell);
+      const reach = Math.ceil(radius / cell);
+      const r2 = radius * radius;
+      for (let dx = -reach; dx <= reach; dx += 1) {
+        for (let dy = -reach; dy <= reach; dy += 1) {
+          const list = occ.get(`${ix + dx},${iy + dy}`);
+          if (!list) continue;
+          for (let i = 0; i < list.length; i += 2) {
+            const ox = list[i] - x;
+            const oy = list[i + 1] - y;
+            if (ox * ox + oy * oy < r2) return true;
+          }
+        }
+      }
+      return false;
+    };
+    for (const building of city.buildings || []) {
+      const [x, y] = centroid(building.p);
+      if (inCasco(x, y) && !pointInRing(x, y, PERSA)) addOcc(x, y);
+    }
+    const parks = [];
+    for (const ring of city.parks || []) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const [x, y] of ring) {
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+      }
+      if (maxX < -180 || minX > 1400 || maxY < -1680 || minY > 240) continue;
+      parks.push({ ring, minX, minY, maxX, maxY });
+    }
+    const inPark = (x, y) => {
+      for (const park of parks) {
+        if (x < park.minX || x > park.maxX || y < park.minY || y > park.maxY) continue;
+        if (pointInRing(x, y, park.ring)) return true;
+      }
+      return false;
+    };
+
+    // Teniente Cruz runs on the east edge of the persa; its street trees form the row seen in the imagery.
+    const avenue = (city.streets || []).filter((street) => /Teniente Cruz/.test(street.n || street.name || ""));
+    const nearAvenue = (x, y) => {
+      for (const street of avenue) {
+        const pts = street.p;
+        for (let i = 0; i < pts.length - 1; i += 1) {
+          const [ax, ay] = pts[i];
+          const [bx, by] = pts[i + 1];
+          const dx = bx - ax;
+          const dy = by - ay;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+          if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < 12) return true;
+        }
+      }
+      return false;
+    };
+    const trees = [];
+    for (const street of city.streets || []) {
+      if (street.k < 2 || street.k > 6) continue;
+      const pts = street.p;
+      const back = street.k <= 3 ? 9.5 : 6.8;
+      const gap = street.k <= 3 ? 16 : 20;
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const len = Math.hypot(dx, dy);
+        if (len < gap) continue;
+        const midX = (a[0] + b[0]) / 2;
+        const midY = (a[1] + b[1]) / 2;
+        if (!inCasco(midX, midY)) continue;
+        const steps = Math.max(1, Math.floor(len / gap));
+        const nx = -dy / len;
+        const ny = dx / len;
+        for (let step = 1; step < steps; step += 1) {
+          const t = step / steps;
+          const x = a[0] + dx * t;
+          const y = a[1] + dy * t;
+          for (const side of [-1, 1]) {
+            const px = x + nx * side * back;
+            const py = y + ny * side * back;
+            if (!inCasco(px, py) || !this._inRing(px, py)) continue;
+            if (pointInRing(px, py, PLAZA) || inPark(px, py)) continue;
+            if (pointInRing(px, py, PERSA) && !nearAvenue(px, py)) continue;
+            if (busy(px, py, 4.5)) continue;
+            trees.push([Math.round(px), Math.round(py), 3]);
+            addOcc(px, py);
+          }
+        }
+      }
+    }
+    this._streetTrees = trees;
+
+    // Persa Teniente Cruz, drawn like Talca's feria: an asphalt esplanade with double rows of 3 m stalls, back to
+    // back, and 4 m aisles, running along the avenue. Stalls keep clear of the cross streets and their sidewalks.
+    const roads = [];
+    for (const street of city.streets || []) {
+      const reach = ((WIDTHS[street.k] || 5) + 4.4) / 2 + 1.5;
+      const pts = street.p;
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        const [ax, ay] = pts[i];
+        const [bx, by] = pts[i + 1];
+        if (Math.max(ax, bx) < 900 || Math.min(ax, bx) > 1040 || Math.max(ay, by) < -560 || Math.min(ay, by) > 100) continue;
+        roads.push([ax, ay, bx, by, reach]);
+      }
+    }
+    const onRoad = (x, y, pad) => {
+      for (const [ax, ay, bx, by, reach] of roads) {
+        const dx = bx - ax;
+        const dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+        if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < reach + pad) return true;
+      }
+      return false;
+    };
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of PERSA) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+    const inside = (x, y, m) =>
+      pointInRing(x, y, PERSA) &&
+      pointInRing(x - m, y - m, PERSA) &&
+      pointInRing(x + m, y - m, PERSA) &&
+      pointInRing(x + m, y + m, PERSA) &&
+      pointInRing(x - m, y + m, PERSA) &&
+      this._inRing(x, y);
+    const hash = (x, y) => {
+      const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    const STALL_W = 3;
+    const STALL_STEP = 3.2;
+    const PAIR = 10;
+    let stalls = 0;
+    for (let col = minX + 3.5; col + STALL_W * 2 < maxX; col += PAIR) {
+      for (const side of [0, 1]) {
+        const x = col + STALL_W / 2 + side * STALL_W;
+        for (let y = minY + 3; y < maxY - 3; y += STALL_STEP) {
+          if (!inside(x, y, STALL_W / 2 + 1.2)) continue;
+          if (onRoad(x, y, STALL_W / 2)) continue;
+          if (busy(x, y, 3)) continue;
+          const roll = hash(Math.round(x * 10), Math.round(y * 10));
+          if (roll < 0.14) continue;
+          const lane = Math.round((col - minX) / PAIR);
+          const accent = Math.floor(roll * 997) % 5 === 0;
+          const tone = STALL[accent ? 2 + (Math.floor(roll * 7919) % 3) : lane % 2];
+          const wall = [tone[0] * 0.8, tone[1] * 0.8, tone[2] * 0.8];
+          this._box(built, x, y, 0, STALL_W, STALL_W, this._height(x, y) + 0.4, 2.4, tone, wall);
+          stalls += 1;
+        }
+      }
+    }
+    this._persaStalls = stalls;
+  }
+
+  _plaza(bucket) {
+    const lawn = [0.34, 0.55, 0.24];
+    const lawn2 = [0.45, 0.66, 0.3];
+    const walk = [0.84, 0.8, 0.73];
+    const floor = [0.55, 0.52, 0.47];
+    const seat = [0.73, 0.71, 0.66];
+    const seatWall = [0.6, 0.58, 0.54];
+    const stage = [0.8, 0.76, 0.69];
+    this._drape(bucket, PLAZA, lawn, 0.4);
+    this._annulus(bucket, PLAZA_WALK[0], PLAZA_WALK[1], 23.4, 27.2, 0.48, walk, 36);
+    this._annulus(bucket, PLAZA_WALK[0], PLAZA_WALK[1], 12.2, 15.2, 0.48, walk, 28);
+    this._disc(bucket, PLAZA_WALK[0], PLAZA_WALK[1], 12.2, 0.44, lawn2, 24);
+    const [bx, by] = PLAZA_BOWL;
+    const base = this._height(bx, by);
+    this._prism(bucket, semiDisc(bx, by, 7.5, Math.PI, Math.PI * 2, 16), base + 0.5, 0.2, floor, floor);
+    for (let step = 0; step < 5; step += 1) {
+      const inner = 7.5 + step * 2.7;
+      const ring = semiRing(bx, by, inner, inner + 2.55, Math.PI, Math.PI * 2, 18);
+      const tone = step % 2 ? seat : [0.82, 0.8, 0.75];
+      this._prism(bucket, ring, base + 0.5, 0.55 + step * 0.42, tone, seatWall);
+    }
+    this._box(bucket, bx, by + 8.2, 0, 16, 6.5, base + 0.5, 1.15, stage, seatWall);
+  }
+
+  _plazaTrees() {
+    const trees = [];
+    const [wx, wy] = PLAZA_WALK;
+    const [bx, by] = PLAZA_BOWL;
+    for (let x = -58; x <= 100; x += 8) {
+      for (let y = -124; y <= 44; y += 8) {
+        const spin = Math.abs(Math.sin(x * 0.17 + y * 0.13));
+        const px = x + (spin - 0.5) * 2.4;
+        const py = y + (Math.abs(Math.sin(x * 0.09 - y * 0.21)) - 0.5) * 2.4;
+        if (!pointInRing(px, py, PLAZA)) continue;
+        if (!pointInRing(px + 3.5, py, PLAZA) || !pointInRing(px - 3.5, py, PLAZA)) continue;
+        if (!pointInRing(px, py + 3.5, PLAZA) || !pointInRing(px, py - 3.5, PLAZA)) continue;
+        const loop = Math.hypot(px - wx, py - wy);
+        if (Math.abs(loop - 25.3) < 2.4 || Math.abs(loop - 13.7) < 2) continue;
+        if (loop < 8) continue;
+        if (Math.hypot(px - bx, py - by) < 22) continue;
+        if (Math.hypot(px - 22.5, py - 25.8) < 8 || Math.hypot(px + 34, py + 22) < 8) continue;
+        trees.push([Math.round(px), Math.round(py), 3]);
+      }
+    }
+    return trees;
+  }
+
+  _annulus(bucket, x, y, r0, r1, lift, color, n) {
+    const outer = ngon(x, y, r1, n, 0);
+    const hole = ngon(x, y, r0, n, Math.PI / n).reverse();
+    let faces = [];
+    try {
+      faces = THREE.ShapeUtils.triangulateShape(
+        outer.map(([px, py]) => new THREE.Vector2(px, py)),
+        [hole.map(([px, py]) => new THREE.Vector2(px, py))],
+      );
+    } catch {
+      return;
+    }
+    const verts = [...outer, ...hole].map(([px, py]) => [px, this._height(px, py) + lift, -py]);
+    for (const [i, j, k] of faces) bucket.up(verts[i], verts[j], verts[k], color);
+  }
+
+  _disc(bucket, x, y, radius, lift, color, n) {
+    this._drape(bucket, ngon(x, y, radius, n, Math.PI / n), color, lift);
+  }
+
   _treeField(trees) {
     if (!trees.length) return null;
     const geometry = roundTreeGeometry();
@@ -756,6 +1240,47 @@ export class IsoMap {
         if (piece.length < 3) continue;
         const tone = colors[Math.abs(Math.floor(cx / 55) * 13 + Math.floor(cy / 47)) % colors.length];
         this._drape(bucket, piece, tone, lift);
+      }
+    }
+  }
+
+  // _drape only lifts the ring's own vertices, so a flat triangle that crosses an edge of the terrain mesh leaves the
+  // relief poking through in diagonal stripes. The ring is cut along the terrain's own cells (every elev.s m, from
+  // elev.o) and each cell along its diagonal, so every piece lies in one terrain triangle and _height is exact on it
+  // (Talca's drape() does the same). Rings over `limit` m² (300 ha) fall back to the plain drape, which on a hill
+  // bridges the hollows with one big plane and buries what lies beneath: parks pass a much larger limit.
+  _drapeFine(bucket, ring, color, lift, limit = 3e6) {
+    if (!ring || ring.length < 3) return;
+    const elev = this.elev;
+    if (!elev || ringArea(ring) > limit) {
+      this._drape(bucket, ring, color, lift);
+      return;
+    }
+    const s = elev.s;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of ring) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+    const i0 = Math.floor((minX - elev.o[0]) / s);
+    const i1 = Math.floor((maxX - elev.o[0]) / s);
+    const j0 = Math.floor((minY - elev.o[1]) / s);
+    const j1 = Math.floor((maxY - elev.o[1]) / s);
+    for (let i = i0; i <= i1; i += 1) {
+      for (let j = j0; j <= j1; j += 1) {
+        const x0 = elev.o[0] + i * s;
+        const y0 = elev.o[1] + j * s;
+        const cell = clipToRect(ring, x0, y0, x0 + s, y0 + s);
+        if (cell.length < 3) continue;
+        for (const sign of [1, -1]) {
+          const piece = clipDiagonal(cell, x0, y0, sign);
+          if (piece.length >= 3) this._drape(bucket, piece, color, lift);
+        }
       }
     }
   }
@@ -865,6 +1390,308 @@ export class IsoMap {
     }
   }
 
+  // Land uses of the casco from OpenStreetMap (data/usos.json, scripts/build_usos.py), drawn with Talca's recipe for
+  // each use (METODOLOGIA §13, ESTETICA §3): pitches with two-tone mowing bands and wide white lines, the stadium
+  // with its track, the skatepark in concrete, and parks and plazas with paths and a paved centre. Every layer sits
+  // on the flat park green (0.28), at least 5 cm apart: track 0.33, paths 0.36, centre and bands 0.38, lines 0.46.
+  _usos(bucket, city) {
+    this._noTrees = [];
+    const usos = city.usos || [];
+    const white = [0.93, 0.92, 0.88];
+    const grass = [[0.45, 0.65, 0.31], [0.51, 0.71, 0.35]];
+    const track = [0.74, 0.44, 0.34];
+    const path = [0.86, 0.82, 0.74];
+    const pitchCenters = usos.filter((u) => u.t === "pitch" || u.t === "stadium").map((u) => centroid(u.p));
+    for (const item of usos) {
+      const f = obbOf(item.p);
+      const F = (u, v) => [f.cx + u * f.c - v * f.s, f.cy + u * f.s + v * f.c];
+      const rect = (u0, v0, u1, v1) => [F(u0, v0), F(u1, v0), F(u1, v1), F(u0, v1)];
+      if (item.t === "stadium") {
+        this._drapeFine(bucket, item.p, track, 0.33);
+        this._noTrees.push(item.p);
+      } else if (item.t === "skate") {
+        this._drapeFine(bucket, item.p, [0.74, 0.72, 0.68], 0.35);
+        const [cx, cy] = centroid(item.p);
+        for (let k = 0; k < 7; k += 1) {
+          const u = (hash2(cx, cy, 30 + k) - 0.5) * f.L * 0.6;
+          const v = (hash2(cx, cy, 20 + k) - 0.5) * f.W * 0.6;
+          const [x, y] = F(u, v);
+          if (pointInRing(x, y, item.p)) this._box(bucket, x, y, Math.atan2(f.s, f.c), 4, 2.4, this._height(x, y) + 0.36, 0.7, [0.82, 0.8, 0.76], [0.62, 0.6, 0.57]);
+        }
+        this._noTrees.push(item.p);
+      } else if (item.t === "pitch") {
+        this._noTrees.push(item.p);
+        if (item.s === "athletics") {
+          this._drapeFine(bucket, item.p, track, 0.38);
+          continue;
+        }
+        const bands = Math.max(4, Math.round(f.L / 7));
+        const bw = f.L / bands;
+        for (let b = 0; b < bands; b += 1) this._drapeFine(bucket, rect(-f.L / 2 + b * bw, -f.W / 2, -f.L / 2 + (b + 1) * bw, f.W / 2), grass[b % 2], 0.38);
+        if (!(item.s === "soccer" || item.a > 3000)) continue;
+        const t = 0.7;
+        const a = f.L / 2 - 1.5;
+        const b = f.W / 2 - 1.5;
+        const hl = (u0, u1, v) => this._drapeFine(bucket, rect(u0, v - t / 2, u1, v + t / 2), white, 0.46);
+        const vl = (u, v0, v1) => this._drapeFine(bucket, rect(u - t / 2, v0, u + t / 2, v1), white, 0.46);
+        hl(-a, a, -b);
+        hl(-a, a, b);
+        vl(-a, -b, b);
+        vl(a, -b, b);
+        vl(0, -b, b);
+        const [mx, my] = F(0, 0);
+        const rc = Math.min(8.6, b * 0.4);
+        this._annulus(bucket, mx, my, rc, rc + t, 0.46, white, 24);
+        const pw = Math.min(20.1, b * 0.62);
+        const pd = Math.min(16.5, a * 0.32);
+        const gw = pw * 0.45;
+        const gd = pd * 0.33;
+        for (const side of [-1, 1]) {
+          const base = side * a;
+          for (const depth of [pd, gd]) {
+            const w = depth === pd ? pw : gw;
+            const inner = base - side * depth;
+            vl(inner, -w, w);
+            hl(Math.min(base, inner), Math.max(base, inner), -w);
+            hl(Math.min(base, inner), Math.max(base, inner), w);
+          }
+        }
+      } else if (item.t === "park") {
+        if (pitchCenters.some(([px, py]) => pointInRing(px, py, item.p))) continue;
+        const [cx, cy] = centroid(item.p);
+        const ring = item.p;
+        const big = item.a >= 20000;
+        const inset = big ? 12 : 3;
+        const width = big ? 3 : 2;
+        const r = ring.reduce((sum, [x, y]) => sum + Math.hypot(x - cx, y - cy), 0) / ring.length;
+        if (convexity(ring) >= 0.8 && r > inset * 2.5) {
+          const k = 1 - inset / r;
+          const loop = ring.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
+          if (loop.every(([x, y]) => pointInRing(x, y, ring))) this._ribbon(bucket, loop.concat([loop[0]]), width, path, 0.36);
+        }
+        if (item.a >= 1500) {
+          const cuts = [[F(-f.L / 2 + 2, 0), F(f.L / 2 - 2, 0)], [F(0, -f.W / 2 + 2), F(0, f.W / 2 - 2)]];
+          for (const [p0, p1] of cuts) {
+            if (pointInRing(p0[0], p0[1], ring) && pointInRing(p1[0], p1[1], ring)) this._ribbon(bucket, [p0, p1], width, path, 0.36);
+          }
+          if (pointInRing(f.cx, f.cy, ring)) this._disc(bucket, f.cx, f.cy, Math.min(big ? 7 : 4.5, f.W * 0.12), 0.38, [0.84, 0.8, 0.73], 20);
+        }
+      }
+    }
+  }
+
+
+  // Yard per lot, as in Talca (METODOLOGIA §8 point 4 and §14): inside each census block, every free cell within
+  // YARD_REACH steps of a building takes that building's yard colour (breadth-first from the footprints), so the
+  // block reads as built up to its property lines instead of houses on bare ground.
+  _yards(bucket, city, barrios) {
+    const CELL = 3;
+    const REACH = 5;
+    const RUN = 5;
+    const items = [];
+    const grid = new Map();
+    const add = (ring, cx, cy) => {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const [x, y] of ring) {
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+      }
+      const item = { ring, cx, cy, minX, minY, maxX, maxY, tone: hash2(cx, cy, 11) };
+      const key = `${Math.floor(cx / 100)},${Math.floor(cy / 100)}`;
+      const list = grid.get(key);
+      if (list) list.push(item);
+      else grid.set(key, [item]);
+      items.push(item);
+    };
+    for (const building of city.buildings || []) {
+      if (building.g) continue;
+      const [cx, cy] = centroid(building.p);
+      add(building.p, cx, cy);
+    }
+    for (const house of city.houses || []) {
+      const c = Math.cos(house.a);
+      const s = Math.sin(house.a);
+      const ring = [
+        [-house.w / 2, -house.d / 2],
+        [house.w / 2, -house.d / 2],
+        [house.w / 2, house.d / 2],
+        [-house.w / 2, house.d / 2],
+      ].map(([lx, ly]) => [house.c[0] + lx * c - ly * s, house.c[1] + lx * s + ly * c]);
+      add(ring, house.c[0], house.c[1]);
+    }
+    const palettes = {
+      antiguo: [[0.8, 0.73, 0.6], [0.76, 0.71, 0.6], [0.74, 0.72, 0.67], [0.64, 0.69, 0.41], [0.71, 0.59, 0.49]],
+      pob: [[0.78, 0.68, 0.52], [0.73, 0.71, 0.66], [0.71, 0.59, 0.49], [0.62, 0.69, 0.39], [0.78, 0.68, 0.52]],
+      villa: [[0.62, 0.69, 0.39], [0.66, 0.71, 0.43], [0.58, 0.66, 0.36], [0.73, 0.71, 0.66], [0.64, 0.69, 0.41]],
+    };
+    const blocks = city.blocks || [];
+    let painted = 0;
+    for (let bi = 0; bi < blocks.length; bi += 1) {
+      const block = blocks[bi];
+      if (block.k !== "data") continue;
+      const ring = block.p;
+      const area = ringArea(ring);
+      if (area > 60000 || area < 400) continue;
+      const [bx, by] = centroid(ring);
+      if (pointInRing(bx, by, PLAZA) || pointInRing(bx, by, PERSA)) continue;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const [x, y] of ring) {
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+      }
+      const w = Math.ceil((maxX - minX) / CELL);
+      const h = Math.ceil((maxY - minY) / CELL);
+      const mine = [];
+      for (let gx = Math.floor(minX / 100); gx <= Math.floor(maxX / 100); gx += 1) {
+        for (let gy = Math.floor(minY / 100); gy <= Math.floor(maxY / 100); gy += 1) {
+          for (const item of grid.get(`${gx},${gy}`) || []) {
+            if (item.cx < minX || item.cx > maxX || item.cy < minY || item.cy > maxY) continue;
+            if (pointInRing(item.cx, item.cy, ring)) mine.push(item);
+          }
+        }
+      }
+      if (!mine.length) continue;
+      const cells = new Int32Array(w * h).fill(-2);
+      for (let iy = 0; iy < h; iy += 1) {
+        const y = minY + (iy + 0.5) * CELL;
+        for (let ix = 0; ix < w; ix += 1) {
+          if (pointInRing(minX + (ix + 0.5) * CELL, y, ring)) cells[iy * w + ix] = -1;
+        }
+      }
+      const dist = new Uint8Array(w * h);
+      let queue = [];
+      for (let k = 0; k < mine.length; k += 1) {
+        const item = mine[k];
+        const x0 = Math.max(0, Math.floor((item.minX - minX) / CELL));
+        const x1 = Math.min(w - 1, Math.floor((item.maxX - minX) / CELL));
+        const y0 = Math.max(0, Math.floor((item.minY - minY) / CELL));
+        const y1 = Math.min(h - 1, Math.floor((item.maxY - minY) / CELL));
+        for (let iy = y0; iy <= y1; iy += 1) {
+          for (let ix = x0; ix <= x1; ix += 1) {
+            const idx = iy * w + ix;
+            if (cells[idx] === -2) continue;
+            if (pointInRing(minX + (ix + 0.5) * CELL, minY + (iy + 0.5) * CELL, item.ring)) {
+              cells[idx] = k;
+              queue.push(idx);
+            }
+          }
+        }
+      }
+      for (let step = 1; step <= REACH && queue.length; step += 1) {
+        const next = [];
+        for (const idx of queue) {
+          const owner = cells[idx];
+          const ix = idx % w;
+          const iy = (idx - ix) / w;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const jx = ix + dx;
+            const jy = iy + dy;
+            if (jx < 0 || jy < 0 || jx >= w || jy >= h) continue;
+            const j = jy * w + jx;
+            if (cells[j] !== -1) continue;
+            cells[j] = owner;
+            dist[j] = step;
+            next.push(j);
+          }
+        }
+        queue = next;
+      }
+      const palette = palettes[barrios.blockStyles[bi].kind] || palettes.pob;
+      const colorOf = (owner) => palette[Math.floor(mine[owner].tone * palette.length) % palette.length];
+      const rects = [];
+      let open = new Map();
+      for (let iy = 0; iy < h; iy += 1) {
+        const row = new Map();
+        let ix = 0;
+        while (ix < w) {
+          const idx = iy * w + ix;
+          if (dist[idx] === 0 || cells[idx] < 0) {
+            ix += 1;
+            continue;
+          }
+          const color = colorOf(cells[idx]);
+          let end = ix + 1;
+          while (end < w && end - ix < RUN && dist[iy * w + end] > 0 && cells[iy * w + end] >= 0 && colorOf(cells[iy * w + end]) === color) end += 1;
+          const key = `${ix},${end}`;
+          const above = open.get(key);
+          if (above && above.color === color && above.iy1 === iy - 1 && above.iy1 - above.iy0 + 1 < RUN) {
+            above.iy1 = iy;
+            row.set(key, above);
+          } else {
+            const rect = { ix, end, iy0: iy, iy1: iy, color };
+            rects.push(rect);
+            row.set(key, rect);
+          }
+          ix = end;
+        }
+        open = row;
+      }
+      for (const { ix, end, iy0, iy1, color } of rects) {
+        const xa = minX + ix * CELL;
+        const xb = minX + end * CELL;
+        const ya = minY + iy0 * CELL;
+        const yb = minY + (iy1 + 1) * CELL;
+        const lift = 0.36;
+        const q = [
+          [xa, this._height(xa, ya) + lift, -ya],
+          [xb, this._height(xb, ya) + lift, -ya],
+          [xb, this._height(xb, yb) + lift, -yb],
+          [xa, this._height(xa, yb) + lift, -yb],
+        ];
+        bucket.up(q[0], q[1], q[2], color);
+        bucket.up(q[0], q[2], q[3], color);
+        painted += 1;
+      }
+    }
+    this._yardRuns = painted;
+  }
+
+  // Hip roof (techo a cuatro aguas) over a w x d rectangle whose walls end at y0: eave of ov m, ridge along the long
+  // side, rise = pitch x short side. The two hip ends are a touch darker, like Talca's two-tone panels.
+  _hip(bucket, cx, cy, angle, w, d, y0, ov, pitch, roof) {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const hx = w / 2 + ov;
+    const hd = d / 2 + ov;
+    const rise = Math.min(Math.min(hx, hd) * 2 * pitch, 2.8);
+    const P = (lx, ly, y) => [cx + lx * c - ly * s, y, -(cy + lx * s + ly * c)];
+    const top = y0 + rise;
+    const end = [roof[0] * 0.88, roof[1] * 0.88, roof[2] * 0.88];
+    const sw = P(-hx, -hd, y0);
+    const se = P(hx, -hd, y0);
+    const ne = P(hx, hd, y0);
+    const nw = P(-hx, hd, y0);
+    if (hx >= hd) {
+      const r1 = P(-(hx - hd), 0, top);
+      const r2 = P(hx - hd, 0, top);
+      bucket.up(sw, se, r2, roof);
+      bucket.up(sw, r2, r1, roof);
+      bucket.up(ne, nw, r1, roof);
+      bucket.up(ne, r1, r2, roof);
+      bucket.up(nw, sw, r1, end);
+      bucket.up(se, ne, r2, end);
+    } else {
+      const r1 = P(0, -(hd - hx), top);
+      const r2 = P(0, hd - hx, top);
+      bucket.up(se, ne, r2, roof);
+      bucket.up(se, r2, r1, roof);
+      bucket.up(nw, sw, r1, roof);
+      bucket.up(nw, r1, r2, roof);
+      bucket.up(sw, se, r1, end);
+      bucket.up(ne, nw, r2, end);
+    }
+  }
+
   _box(bucket, cx, cy, angle, w, d, base, height, roof, wall) {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
@@ -931,6 +1758,14 @@ export class IsoMap {
     );
     cam.up.set(0, 1, 0);
     cam.lookAt(tx, 0, -ty);
+    // Depth planes fitted to what the screen can show instead of +-30000: the ground spans h / tan(EL) of depth, plus
+    // the relief and the diorama base. A 16-bit depth buffer over 60 km separated layers only 0.9 m apart, so flat
+    // layers a few cm above the terrain z-fought in diagonal bands; 24-bit GPUs just hide it.
+    const zlo = (this.elev ? this.elev.zmin : 0) - 70;
+    const zhi = (this.elev ? this.elev.zmax : 0) + 160;
+    const half = (h * 0.5) / Math.tan(EL) + (h * aspect * 0.5) * 0.3;
+    cam.near = Math.max(1, DIST - half - zhi * Math.sin(EL) - 200);
+    cam.far = DIST + half - zlo * Math.sin(EL) + 200;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     const ppm = this.H / h;
@@ -1239,6 +2074,153 @@ function clipToRect(poly, x0, y0, x1, y1) {
     out = next;
   }
   return out;
+}
+
+// Keeps the part of poly on the side where sign * ((x - x0) - (y - y0)) >= 0: one of the two triangles of a terrain cell.
+function clipDiagonal(poly, x0, y0, sign) {
+  const f = (p) => sign * (p[0] - x0 - (p[1] - y0));
+  const out = [];
+  for (let i = 0; i < poly.length; i += 1) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const fa = f(a);
+    const fb = f(b);
+    if (fa >= 0 && fb >= 0) out.push(b);
+    else if (fa >= 0 || fb >= 0) {
+      const k = fa / (fa - fb);
+      out.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+      if (fb >= 0) out.push(b);
+    }
+  }
+  return out;
+}
+
+function ngon(x, y, radius, n, a0) {
+  const ring = [];
+  for (let i = 0; i < n; i += 1) {
+    const t = a0 + (i * Math.PI * 2) / n;
+    ring.push([x + Math.cos(t) * radius, y + Math.sin(t) * radius]);
+  }
+  return ring;
+}
+
+function semiDisc(x, y, radius, a0, a1, n) {
+  const ring = [[x, y]];
+  for (let i = 0; i <= n; i += 1) {
+    const t = a0 + ((a1 - a0) * i) / n;
+    ring.push([x + Math.cos(t) * radius, y + Math.sin(t) * radius]);
+  }
+  return ring;
+}
+
+function semiRing(x, y, r0, r1, a0, a1, n) {
+  const ring = [];
+  for (let i = 0; i <= n; i += 1) {
+    const t = a0 + ((a1 - a0) * i) / n;
+    ring.push([x + Math.cos(t) * r1, y + Math.sin(t) * r1]);
+  }
+  for (let i = n; i >= 0; i -= 1) {
+    const t = a0 + ((a1 - a0) * i) / n;
+    ring.push([x + Math.cos(t) * r0, y + Math.sin(t) * r0]);
+  }
+  return ring;
+}
+
+function pointInRing(x, y, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const yi = ring[i][1];
+    const yj = ring[j][1];
+    if ((yi > y) !== (yj > y)) {
+      const xCross = ((ring[j][0] - ring[i][0]) * (y - yi)) / (yj - yi || 1e-9) + ring[i][0];
+      if (x < xCross) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+// A footprint that is a (nearly) right-angled quad of house size: centre, angle and sides; null otherwise.
+function rectOf(ring) {
+  const n = ring.length === 5 && ring[0][0] === ring[4][0] && ring[0][1] === ring[4][1] ? 4 : ring.length;
+  if (n !== 4) return null;
+  const e0 = [ring[1][0] - ring[0][0], ring[1][1] - ring[0][1]];
+  const e1 = [ring[2][0] - ring[1][0], ring[2][1] - ring[1][1]];
+  const e2 = [ring[3][0] - ring[2][0], ring[3][1] - ring[2][1]];
+  const w = Math.hypot(e0[0], e0[1]);
+  const d = Math.hypot(e1[0], e1[1]);
+  if (w < 3 || d < 3 || w > 30 || d > 30) return null;
+  if (Math.abs(e0[0] * e1[0] + e0[1] * e1[1]) / (w * d) > 0.15) return null;
+  if (Math.abs(Math.hypot(e2[0], e2[1]) - w) > w * 0.25) return null;
+  return {
+    cx: (ring[0][0] + ring[1][0] + ring[2][0] + ring[3][0]) / 4,
+    cy: (ring[0][1] + ring[1][1] + ring[2][1] + ring[3][1]) / 4,
+    angle: Math.atan2(e0[1], e0[0]),
+    w,
+    d,
+  };
+}
+
+// Oriented bounding box of a polygon, aligned with its longest edge: centre, axes (c, s) and sides (L >= W).
+function obbOf(ring) {
+  let best = 0;
+  let ang = 0;
+  for (let i = 0; i < ring.length; i += 1) {
+    const [ax, ay] = ring[i];
+    const [bx, by] = ring[(i + 1) % ring.length];
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len > best) {
+      best = len;
+      ang = Math.atan2(by - ay, bx - ax);
+    }
+  }
+  const fit = (a) => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let v0 = Infinity;
+    let v1 = -Infinity;
+    for (const [x, y] of ring) {
+      const u = x * c + y * s;
+      const v = -x * s + y * c;
+      u0 = Math.min(u0, u);
+      u1 = Math.max(u1, u);
+      v0 = Math.min(v0, v);
+      v1 = Math.max(v1, v);
+    }
+    const cu = (u0 + u1) / 2;
+    const cv = (v0 + v1) / 2;
+    return { cx: cu * c - cv * s, cy: cu * s + cv * c, c, s, L: u1 - u0, W: v1 - v0 };
+  };
+  const frame = fit(ang);
+  return frame.L >= frame.W ? frame : fit(ang + Math.PI / 2);
+}
+
+// Area of the polygon over that of its convex hull: 1 for a convex shape, lower the more concave it is.
+function convexity(ring) {
+  const pts = ring.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const build = (list) => {
+    const hull = [];
+    for (const p of list) {
+      while (hull.length >= 2 && cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) hull.pop();
+      hull.push(p);
+    }
+    hull.pop();
+    return hull;
+  };
+  const hull = build(pts).concat(build(pts.slice().reverse()));
+  return hull.length < 3 ? 1 : ringArea(ring) / (ringArea(hull) || 1);
+}
+
+function ringArea(ring) {
+  let area = 0;
+  for (let i = 0; i < ring.length; i += 1) {
+    const [ax, ay] = ring[i];
+    const [bx, by] = ring[(i + 1) % ring.length];
+    area += ax * by - bx * ay;
+  }
+  return Math.abs(area) / 2;
 }
 
 function centroid(ring) {

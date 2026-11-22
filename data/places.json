@@ -205,12 +205,24 @@
       "layer": "hitos",
       "name": "Plaza de Armas de Pudahuel",
       "address": "San Francisco con La Estrella",
-      "summary": "Plaza principal del casco histórico de Las Barrancas, el poblado donde se instalaron el registro civil, la iglesia y la escuela pública.",
+      "summary": "Plaza principal del casco de Las Barrancas, entre San Francisco y La Estrella. El recinto guarda el anfiteatro comunal entre el césped y los árboles.",
       "source": "Plan Municipal de Cultura 2024-2027; OpenStreetMap",
       "lon": -70.751544,
       "lat": -33.437064,
       "x": 10464,
       "y": -1353
+    },
+    {
+      "id": "persa",
+      "layer": "hitos",
+      "name": "Persa Teniente Cruz",
+      "address": "Avenida Teniente Cruz",
+      "summary": "Feria persa del límite con Lo Prado, sobre Teniente Cruz. Los puestos abren jueves, sábado, domingo y festivos.",
+      "source": "OpenStreetMap, way 301583937",
+      "lon": -70.74108,
+      "lat": -33.43913,
+      "x": 0,
+      "y": 0
     },
     {
       "id": "cementerio",

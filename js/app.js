@@ -1,4 +1,4 @@
-import { IsoMap } from "./map.js";
+import { IsoMap } from "./map.js?v=29";
 
 const canvas = document.querySelector("#map");
 const map = new IsoMap(canvas);
@@ -252,10 +252,12 @@ window.addEventListener("resize", () => map.resize());
 map.resize();
 frame();
 
-const [city, catalog] = await Promise.all([
+const [city, catalog, usos] = await Promise.all([
   fetch("data/scene.json").then((response) => response.json()),
-  fetch("data/places.json?v=2").then((response) => response.json()),
+  fetch("data/places.json?v=5").then((response) => response.json()),
+  fetch("data/usos.json?v=1").then((response) => response.json()).catch(() => []),
 ]);
+city.usos = usos;
 
 state.catalog = catalog;
 for (const layer of catalog.layers) {
