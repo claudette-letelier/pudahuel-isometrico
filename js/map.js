@@ -1,5 +1,5 @@
 import { buildHitos } from "./hitos.js?v=60";
-import { buildPareadas } from "./pareadas.js?v=1";
+import { buildPareadas } from "./pareadas.js?v=2";
 const EL = Math.PI / 6;
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);

@@ -1,4 +1,4 @@
-import { IsoMap, PIN_COLORS } from "./map.js?v=60";
+import { IsoMap, PIN_COLORS } from "./map.js?v=61";
 
 const canvas = document.querySelector("#map");
 const map = new IsoMap(canvas);

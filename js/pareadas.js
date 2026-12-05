@@ -1,44 +1,48 @@
 // Casas pareadas de Pudahuel Sur. The generic houses of every residential census block of the sector are replaced by
-// rows of twin houses on 6 m lots along the block's edges, each facing its street, as in the author's Street View photo
-// (July 2025) and the test block of js/hitos.js: two storeys clad in wood planks (or painted), a white window in a
-// wooden box cantilevered on the upper floor, a gable roof along the street, a flat carport roof over the front yard
-// with an orange beam, and a black iron fence backed with planks on the property line. Each pair has its own roof and
-// height and each house its own wall, carport and fence, so the rows break up like the real ones.
+// pairs of twin houses on lots along the block's edges, each facing its street, after the author's photos (a Street
+// View photo of Pudahuel Sur, July 2025, a typical pareada of two gables joined by one wall, and a two-storey stucco
+// house with dark window frames as the model): each pair is joined on one side only and has a side yard on the other,
+// so a street reads as houses, not as a train. Each half is two storeys under its own gable facing the street, painted
+// stucco or wood, with dark-framed windows; some have an extension (in the side yard or over the front yard), a flat
+// carport or a small tiled porch; on the property line a plank fence on a low painted wall, or black iron bars.
 //
-// Guessed: lot width (6 m), depth (13 m: 3.3 m front yard, 7 m house, the rest patio), heights, the mix of variants.
-// Kept as they are: the big buildings of a block (deep footprints: schools, sheds, shops), its plazas, the landmarks of
-// js/hitos.js and the blocks with too few houses to be residential.
+// Guessed: lot width (6.5 m: 5 m house and 1.5 m side yard), depth (13 m: 3 m front yard, 6.5 m house, the rest
+// patio), heights, the mix of variants. Kept as they are: the big buildings of a block (deep footprints: schools,
+// sheds, shops), its plazas, the landmarks of js/hitos.js and the blocks with too few houses to be residential.
 
 import { Frame, quad } from "./hitos.js?v=60";
 
 export const SUR = [-2000, -3800, 2000, -1680]; // x0, y0, x1, y1 of the sector, in grid metres
 
-const LOT_W = 6;
+const LOT_W = 6.5;
 const LOT_D = 13;
+const HOUSE_W = 5;
 const CELL = 50;
 
-const WOOD = [[0.66, 0.38, 0.22], [0.58, 0.32, 0.2], [0.72, 0.46, 0.28], [0.5, 0.3, 0.2]];
-const PAINT = [[0.9, 0.84, 0.7], [0.88, 0.66, 0.55], [0.92, 0.8, 0.5], [0.78, 0.82, 0.74]];
+const STUCCO = [[0.93, 0.92, 0.88], [0.92, 0.84, 0.66], [0.94, 0.8, 0.52], [0.9, 0.7, 0.58], [0.8, 0.84, 0.82], [0.9, 0.86, 0.78]];
+const WOOD = [[0.66, 0.38, 0.22], [0.58, 0.32, 0.2], [0.72, 0.46, 0.28]];
 const ROOFS = [
-  [[0.34, 0.35, 0.37], [0.29, 0.3, 0.32]],
-  [[0.62, 0.64, 0.64], [0.55, 0.57, 0.58]],
-  [[0.62, 0.27, 0.22], [0.53, 0.23, 0.19]],
-  [[0.38, 0.5, 0.42], [0.32, 0.44, 0.36]],
+  [[0.66, 0.28, 0.22], [0.56, 0.24, 0.19]], // red tile
+  [[0.27, 0.28, 0.3], [0.22, 0.23, 0.25]], // dark sheet, as in the model house
+  [[0.6, 0.62, 0.63], [0.52, 0.54, 0.55]], // zinc
+  [[0.56, 0.36, 0.27], [0.48, 0.31, 0.23]], // rust
 ];
-const PATIO = [[0.74, 0.67, 0.52], [0.68, 0.66, 0.56], [0.7, 0.63, 0.5]];
+const PATIO = [[0.74, 0.67, 0.52], [0.68, 0.66, 0.56], [0.62, 0.68, 0.42]];
 const C = {
-  glass: [0.37, 0.46, 0.54],
+  glass: [0.32, 0.4, 0.48],
+  frame: [0.18, 0.19, 0.21],
   white: [0.93, 0.92, 0.89],
   door: [0.4, 0.28, 0.19],
   slab: [0.58, 0.56, 0.52],
   slabTop: [0.62, 0.6, 0.56],
   beam: [0.82, 0.42, 0.18],
-  plank: [0.7, 0.4, 0.22],
+  plank: [0.6, 0.36, 0.22],
+  base: [0.74, 0.26, 0.2],
   iron: [0.14, 0.15, 0.16],
-  wall: [0.72, 0.7, 0.66],
+  wall: [0.76, 0.74, 0.7],
   tile: [0.66, 0.3, 0.22],
-  tile2: [0.58, 0.26, 0.19],
   post: [0.52, 0.36, 0.24],
+  zinc: [0.62, 0.64, 0.65],
 };
 
 function hash(a, b) {
@@ -114,62 +118,91 @@ function inLot(lot, x, y, pad = 0) {
   return u > -LOT_W / 2 - pad && u < LOT_W / 2 + pad && v > -LOT_D - pad && v < pad;
 }
 
+// A gable whose ridge runs along v (across the street): the triangle of each gable faces the street and the back.
 function gable(f, S, u0, v0, u1, v1, h, rh, wall, roof, roof2, ov) {
   f.box(u0, v0, u1, v1, 0, h, wall, null);
-  const vm = (v0 + v1) / 2;
-  quad(S, f.P(u0 - ov, v0 - ov, h - 0.12), f.P(u1 + ov, v0 - ov, h - 0.12), f.P(u1 + ov, vm, h + rh), f.P(u0 - ov, vm, h + rh), roof, [0, 1, 0]);
-  quad(S, f.P(u0 - ov, vm, h + rh), f.P(u1 + ov, vm, h + rh), f.P(u1 + ov, v1 + ov, h - 0.12), f.P(u0 - ov, v1 + ov, h - 0.12), roof2, [0, 1, 0]);
-  quad(S, f.P(u0, v0, h), f.P(u0, v1, h), f.P(u0, vm, h + rh), f.P(u0, vm, h + rh), wall, f.dir("u", -1));
-  quad(S, f.P(u1, v0, h), f.P(u1, v1, h), f.P(u1, vm, h + rh), f.P(u1, vm, h + rh), wall, f.dir("u", 1));
+  const um = (u0 + u1) / 2;
+  quad(S, f.P(u0 - ov, v0 - ov, h - 0.15), f.P(um, v0 - ov, h + rh), f.P(um, v1 + ov, h + rh), f.P(u0 - ov, v1 + ov, h - 0.15), roof, [0, 1, 0]);
+  quad(S, f.P(um, v0 - ov, h + rh), f.P(u1 + ov, v0 - ov, h - 0.15), f.P(u1 + ov, v1 + ov, h - 0.15), f.P(um, v1 + ov, h + rh), roof2, [0, 1, 0]);
+  quad(S, f.P(u0, v0, h), f.P(u1, v0, h), f.P(um, v0, h + rh), f.P(um, v0, h + rh), wall, f.dir("v", -1));
+  quad(S, f.P(u0, v1, h), f.P(u1, v1, h), f.P(um, v1, h + rh), f.P(um, v1, h + rh), wall, f.dir("v", 1));
+}
+
+// A window with a dark frame on the face `axis` = k.
+function win(f, axis, k, sign, a0, a1, h0, h1) {
+  f.face(axis, k, sign, a0 - 0.12, a1 + 0.12, h0 - 0.12, h1 + 0.12, C.frame, 0.06);
+  f.face(axis, k, sign, a0, a1, h0, h1, C.glass, 0.09);
 }
 
 function drawHouse(S, ground, height, lot) {
   const deg = (Math.atan2(lot.s, lot.c) * 180) / Math.PI;
   const f = new Frame(S, height, lot.x, lot.y, deg);
   const g = new Frame(ground, height, lot.x, lot.y, deg);
-  const { seed, pairSeed, mirror } = lot;
-  const u0 = -LOT_W / 2;
-  const u1 = LOT_W / 2;
-  const r = hash(seed, 7);
-  const wall = r < 0.65 ? WOOD[Math.floor(hash(seed, 13) * WOOD.length)] : PAINT[Math.floor(hash(seed, 13) * PAINT.length)];
-  const dark = wall.map((c) => c * 0.82);
-  g.top(u0, -LOT_D, u1, 0, 0.4, PATIO[Math.floor(hash(pairSeed, 2) * PATIO.length)]);
+  const { seed, pairSeed, join } = lot;
+  const L0 = -LOT_W / 2;
+  const L1 = LOT_W / 2;
+  // The house sits against the twin's side (join = +1: the twin is at +u); the side yard is on the other side.
+  const u0 = join > 0 ? L1 - HOUSE_W : L0;
+  const u1 = u0 + HOUSE_W;
+  const free = join > 0 ? -1 : 1; // the side of the side yard
+  const fv = -3; // facade
+  const bv = -9.5; // back wall
+  const wall = hash(pairSeed, 7) < 0.8 ? STUCCO[Math.floor(hash(seed, 13) * STUCCO.length)] : WOOD[Math.floor(hash(seed, 13) * WOOD.length)];
+  g.top(L0, -LOT_D, L1, 0, 0.4, PATIO[Math.floor(hash(pairSeed, 2) * PATIO.length)]);
 
-  // House: two storeys under a gable roof along the street; the pair shares roof and height.
+  // Two storeys under the half's own gable; the pair shares roof colour and height.
   const rp = hash(pairSeed, 3);
-  const roof = ROOFS[rp < 0.45 ? 0 : rp < 0.7 ? 1 : rp < 0.9 ? 2 : 3];
-  gable(f, S, u0, -10.3, u1, -3.3, 5.0 + hash(pairSeed, 5) * 0.6, 1.3, wall, roof[0], roof[1], 0.35);
-  f.face("v", -3.3, 1, u0, u1, 2.55, 2.8, dark, 0.06);
-  // Upper floor: the wooden box with the big white window.
-  const a0 = mirror ? u0 + 0.7 : u1 - 4.3;
-  const a1 = a0 + 3.6;
-  f.box(a0, -3.3, a1, -2.8, 2.9, 4.9, dark, dark, 0);
-  f.face("v", -2.8, 1, a0 + 0.3, a1 - 0.3, 3.4, 4.75, C.white, 0.06);
-  f.face("v", -2.8, 1, a0 + 0.5, a1 - 0.5, 3.55, 4.6, C.glass, 0.09);
-  // Ground floor: door and window.
-  const d0 = mirror ? u1 - 1.6 : u0 + 0.6;
-  f.face("v", -3.3, 1, d0, d0 + 1.0, 0, 2.1, C.door, 0.06);
-  f.face("v", -3.3, 1, mirror ? u0 + 0.8 : u1 - 2.8, mirror ? u0 + 2.8 : u1 - 0.8, 0.9, 2.0, C.glass, 0.06);
-  // Carport over the front yard (a flat roof with its orange beam), a small tiled porch, or nothing.
+  const roof = ROOFS[rp < 0.4 ? 0 : rp < 0.65 ? 1 : rp < 0.85 ? 2 : 3];
+  const h = 5.0 + hash(pairSeed, 5) * 0.4;
+  gable(f, S, u0, bv, u1, fv, h, 1.9, wall, roof[0], roof[1], 0.4);
+  // Front: two windows upstairs, door and a wide window downstairs (door on the yard side).
+  const doorAt = free < 0 ? u0 + 0.5 : u1 - 1.5;
+  const wideAt = free < 0 ? u1 - 2.6 : u0 + 0.6;
+  win(f, "v", fv, 1, u0 + 0.6, u0 + 2.1, 3.0, 4.4);
+  win(f, "v", fv, 1, u1 - 2.1, u1 - 0.6, 3.0, 4.4);
+  f.face("v", fv, 1, doorAt, doorAt + 1.0, 0, 2.1, C.door, 0.06);
+  win(f, "v", fv, 1, wideAt, wideAt + 2.0, 0.8, 2.1);
+  // Side windows on the free wall, back windows.
+  const side = free < 0 ? u0 : u1;
+  win(f, "u", side, free, -5.2, -4.4, 3.2, 4.2);
+  win(f, "u", side, free, -7.6, -6.8, 0.9, 1.9);
+  win(f, "v", bv, -1, u0 + 1.4, u0 + 3.0, 3.1, 4.3);
+
+  // Extensions and front structures: one per lot at most.
   const kind = hash(seed, 21);
-  if (kind < 0.7) {
-    f.box(u0 + 0.05, -3.3, u1 - 0.05, -0.3, 2.6, 2.75, C.slab, C.slabTop, 0);
-    f.face("v", -0.3, 1, u0 + 0.05, u1 - 0.05, 2.35, 2.75, C.beam, 0.02);
-    const p = mirror ? u0 + 0.3 : u1 - 0.3;
+  const ext = [0.9, 0.88, 0.84].map((c, i) => (c + wall[i]) / 2);
+  if (kind < 0.18) {
+    // one-storey extension in the side yard, up to the facade, with a flat sheet roof
+    const e0 = free < 0 ? L0 : u1;
+    const e1 = free < 0 ? u0 : L1;
+    f.box(e0, -LOT_D + 1.5, e1, fv, 0, 2.6, ext, C.zinc);
+  } else if (kind < 0.33) {
+    // one-storey extension over the front yard
+    f.box(u0, fv, u1, -0.8, 0, 2.7, ext, C.zinc);
+    win(f, "v", -0.8, 1, u0 + 1.2, u0 + 3.6, 0.9, 2.0);
+  } else if (kind < 0.55) {
+    // flat carport from the facade to the fence, with its beam and a post
+    f.box(u0, fv, u1, -0.3, 2.6, 2.75, C.slab, C.slabTop, 0);
+    f.face("v", -0.3, 1, u0, u1, 2.4, 2.75, C.beam, 0.02);
+    const p = free < 0 ? u0 + 0.3 : u1 - 0.3;
     f.box(p - 0.12, -0.6, p + 0.12, -0.36, 0, 2.6, C.beam, C.beam, 0.4);
-  } else if (kind < 0.85) {
-    const q0 = mirror ? u1 - 3.4 : u0 + 0.4;
-    f.box(q0 - 0.1, -2.2, q0 + 0.1, -2.0, 0, 2.4, C.post, C.post, 0.4);
-    f.box(q0 + 2.9, -2.2, q0 + 3.1, -2.0, 0, 2.4, C.post, C.post, 0.4);
-    quad(S, f.P(q0 - 0.2, -1.8, 2.4), f.P(q0 + 3.2, -1.8, 2.4), f.P(q0 + 3.2, -3.6, 3.1), f.P(q0 - 0.2, -3.6, 3.1), C.tile, [0, 1, 0]);
+  } else if (kind < 0.65) {
+    // small tiled porch over the door
+    f.box(doorAt - 0.4, -1.7, doorAt - 0.2, -1.5, 0, 2.4, C.post, C.post, 0.4);
+    f.box(doorAt + 1.2, -1.7, doorAt + 1.4, -1.5, 0, 2.4, C.post, C.post, 0.4);
+    quad(S, f.P(doorAt - 0.6, -1.3, 2.4), f.P(doorAt + 1.6, -1.3, 2.4), f.P(doorAt + 1.6, fv, 3.0), f.P(doorAt - 0.6, fv, 3.0), C.tile, [0, 1, 0]);
   }
-  // Fence on the property line: planks behind black bars, or the bars alone.
-  if (hash(seed, 29) < 0.75) f.box(u0 + 0.05, -0.18, u1 - 0.05, -0.06, 0, 1.9, C.plank, C.plank, 0.4);
-  for (let u = u0 + 0.25; u < u1; u += 1.1) f.face("v", 0, 1, u, u + 0.12, 0, 2.0, C.iron, 0.02);
-  f.face("v", 0, 1, u0, u1, 1.8, 2.05, C.iron, 0.04);
-  f.face("v", 0, 1, u0, u1, 0.15, 0.35, C.iron, 0.04);
-  // The wall between this lot and the next one: high along the shared house wall of the twins, low otherwise.
-  f.box(u1 - 0.1, -LOT_D, u1 + 0.1, 0, 0, mirror ? 1.9 : 1.7, C.wall, C.wall);
+  // Fence on the property line: planks on a low painted wall, or black bars alone.
+  if (hash(seed, 29) < 0.65) {
+    f.box(L0, -0.4, L1, -0.1, 0, 0.45, C.base, C.base, 0.4);
+    f.box(L0 + 0.05, -0.32, L1 - 0.05, -0.18, 0.45, 1.9, C.plank, C.plank, 0);
+  } else {
+    for (let u = L0 + 0.25; u < L1; u += 1.1) f.face("v", -0.2, 1, u, u + 0.12, 0, 1.9, C.iron, 0.02);
+    f.face("v", -0.2, 1, L0, L1, 1.7, 1.9, C.iron, 0.04);
+  }
+  // The wall towards the next pair, along the side yard.
+  const edge = free < 0 ? L0 : L1;
+  f.box(edge - 0.08, -LOT_D, edge + 0.08, -0.4, 0, 1.8, C.wall, C.wall);
 }
 
 // Lays the lots out and draws them. Returns what the caller has to leave out (the replaced buildings and houses) and
@@ -270,6 +303,8 @@ export function buildPareadas({ S, ground, height, city, removed }) {
         seed += 1;
         lot.seed = seed;
         lot.mirror = run % 2;
+        // The twin of a first half is the next lot along the edge (+d), the twin of a second half the previous one.
+        lot.join = (lot.mirror ? -1 : 1) * (ccw ? -1 : 1);
         lot.pairSeed = lot.mirror ? lots[lots.length - 1].pairSeed : seed;
         run += 1;
         lots.push(lot);
