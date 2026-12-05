@@ -1,0 +1,458 @@
+// Hand-modelled landmarks of the casco, in Talca's way (docs/ESTETICA.md of talca-isometrica): the footprint is the
+// real one, the elevation is interpreted from photos, and everything is drawn with few flat colours and big details.
+//
+// Rules taken from there:
+//  - Facade details are faces parallel to the wall, a few cm in front of it and in fixed layers (0.06 panels and
+//    openings, 0.09 bands and what sits on them, 0.12 on top of both), so two details never share a plane.
+//  - Openings are dark and cool, trims are light or dark, two tones alternate where the real thing has rhythm.
+//  - Nothing smaller than ~0.4 m is drawn, except where the real thing is exactly that (fence posts).
+//
+// Everything goes in `S`, a Lambert mesh without the procedural windows of the generic buildings: these windows are
+// drawn by hand. Positions and sizes come from Google satellite / Street View images that the author supplied
+// (2025-2026) and are approximate; each model says what is a measurement and what is a guess.
+
+const K = {
+  slate: [0.3, 0.35, 0.43],
+  slate2: [0.26, 0.31, 0.39],
+  trim: [0.16, 0.17, 0.19],
+  cap: [0.2, 0.22, 0.25],
+  glass: [0.17, 0.21, 0.26],
+  glass2: [0.37, 0.46, 0.54],
+  wood: [0.52, 0.36, 0.24],
+  woodDark: [0.4, 0.28, 0.19],
+  concrete: [0.72, 0.71, 0.68],
+  roof: [0.56, 0.57, 0.58],
+  red: [0.74, 0.16, 0.14],
+  green: [0.45, 0.68, 0.25],
+  white: [0.93, 0.92, 0.89],
+  whiteShade: [0.84, 0.83, 0.8],
+  iron: [0.14, 0.15, 0.16],
+  yellow: [0.93, 0.7, 0.14],
+  stone: [0.7, 0.69, 0.66],
+  frond: [0.28, 0.46, 0.26],
+  frond2: [0.21, 0.37, 0.21],
+  trunk: [0.46, 0.37, 0.29],
+  brick: [0.7, 0.46, 0.36],
+  paving: [0.84, 0.8, 0.73],
+  schoolYellow: [0.93, 0.77, 0.1],
+  schoolYellow2: [0.86, 0.69, 0.08],
+  cream: [0.9, 0.83, 0.68],
+  blue: [0.11, 0.3, 0.78],
+  blueDark: [0.08, 0.2, 0.55],
+  gray: [0.62, 0.66, 0.7],
+  grayDark: [0.3, 0.32, 0.34],
+  roofBrown: [0.46, 0.38, 0.32],
+  gantzWall: [0.93, 0.92, 0.88],
+  gantzRoof: [0.5, 0.45, 0.4],
+};
+
+function quad(S, a, b, c, d, color, n) {
+  const ux = b[0] - a[0];
+  const uy = b[1] - a[1];
+  const uz = b[2] - a[2];
+  const vx = c[0] - a[0];
+  const vy = c[1] - a[1];
+  const vz = c[2] - a[2];
+  const nx = uy * vz - uz * vy;
+  const ny = uz * vx - ux * vz;
+  const nz = ux * vy - uy * vx;
+  if (nx * n[0] + ny * n[1] + nz * n[2] >= 0) {
+    S.tri(a, b, c, color);
+    S.tri(a, c, d, color);
+  } else {
+    S.tri(a, c, b, color);
+    S.tri(a, d, c, color);
+  }
+}
+
+// Local frame of a landmark: origin (cx, cy) in grid metres, u axis at `deg` degrees from east, v 90 degrees to its
+// left, h up from the ground at the origin (h0). P(u, v, h) gives the three.js position (x, y, -north).
+class Frame {
+  constructor(S, height, cx, cy, deg) {
+    this.S = S;
+    this.cx = cx;
+    this.cy = cy;
+    const a = (deg * Math.PI) / 180;
+    this.c = Math.cos(a);
+    this.s = Math.sin(a);
+    this.h0 = height(cx, cy);
+  }
+
+  xy(u, v) {
+    return [this.cx + u * this.c - v * this.s, this.cy + u * this.s + v * this.c];
+  }
+
+  P(u, v, h) {
+    const [x, y] = this.xy(u, v);
+    return [x, this.h0 + h, -y];
+  }
+
+  // Outward direction of the axis in three.js coordinates.
+  dir(axis, sign) {
+    return axis === "u" ? [this.c * sign, 0, -this.s * sign] : [-this.s * sign, 0, -this.c * sign];
+  }
+
+  // A vertical face on the plane `axis` = k, spanning a0..a1 along the other axis and h0..h1 in height, facing `sign`
+  // along `axis`; `off` moves it that far outward (the relief layers).
+  face(axis, k, sign, a0, a1, h0, h1, color, off = 0) {
+    const kk = k + sign * off;
+    const at = axis === "v" ? (a, h) => this.P(a, kk, h) : (a, h) => this.P(kk, a, h);
+    quad(this.S, at(a0, h0), at(a1, h0), at(a1, h1), at(a0, h1), color, this.dir(axis, sign));
+  }
+
+  top(u0, v0, u1, v1, h, color) {
+    quad(this.S, this.P(u0, v0, h), this.P(u1, v0, h), this.P(u1, v1, h), this.P(u0, v1, h), color, [0, 1, 0]);
+  }
+
+  // A box: four walls from the ground (sunk `skirt` m when it starts at 0, so slopes never show a gap) and a flat top.
+  box(u0, v0, u1, v1, h0, h1, wall, roof, skirt = 1.5) {
+    const lo = h0 <= 0 ? h0 - skirt : h0;
+    this.face("v", v0, -1, u0, u1, lo, h1, wall);
+    this.face("v", v1, 1, u0, u1, lo, h1, wall);
+    this.face("u", u0, -1, v0, v1, lo, h1, wall);
+    this.face("u", u1, 1, v0, v1, lo, h1, wall);
+    if (roof) this.top(u0, v0, u1, v1, h1, roof);
+  }
+
+  // A box whose roof rises along u from hA (at u0) to hB (at u1): a mono-pitch nave.
+  shed(u0, v0, u1, v1, hA, hB, wall, roof, skirt = 1.5) {
+    const S = this.S;
+    quad(S, this.P(u0, v0, -skirt), this.P(u1, v0, -skirt), this.P(u1, v0, hB), this.P(u0, v0, hA), wall, this.dir("v", -1));
+    quad(S, this.P(u0, v1, -skirt), this.P(u1, v1, -skirt), this.P(u1, v1, hB), this.P(u0, v1, hA), wall, this.dir("v", 1));
+    this.face("u", u0, -1, v0, v1, -skirt, hA, wall);
+    this.face("u", u1, 1, v0, v1, -skirt, hB, wall);
+    if (roof) quad(S, this.P(u0, v0, hA), this.P(u1, v0, hB), this.P(u1, v1, hB), this.P(u0, v1, hA), roof, [0, 1, 0]);
+  }
+}
+
+export function buildHitos(ctx) {
+  const { S, height, drape, plaza } = ctx;
+  const edits = [];
+  const noTrees = [];
+  const frame = (cx, cy, deg) => new Frame(S, height, cx, cy, deg);
+  const worldRing = (f, u0, v0, u1, v1) => [f.xy(u0, v0), f.xy(u1, v0), f.xy(u1, v1), f.xy(u0, v1)];
+
+  // A fence between two world points: posts every `gap` m plus a top and a bottom rail. Segments inside a gate are
+  // left out.
+  function fence(points, h, color, { gap = 3, gates = [], gateHalf = 3, base = null, baseH = 0.8 } = {}) {
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const [ax, ay] = points[i];
+      const [bx, by] = points[i + 1];
+      const len = Math.hypot(bx - ax, by - ay);
+      const steps = Math.max(1, Math.round(len / gap));
+      const deg = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI;
+      for (let k = 0; k < steps; k += 1) {
+        const x0 = ax + ((bx - ax) * k) / steps;
+        const y0 = ay + ((by - ay) * k) / steps;
+        const x1 = ax + ((bx - ax) * (k + 1)) / steps;
+        const y1 = ay + ((by - ay) * (k + 1)) / steps;
+        const mx = (x0 + x1) / 2;
+        const my = (y0 + y1) / 2;
+        if (gates.some(([gx, gy]) => Math.hypot(gx - mx, gy - my) < gateHalf)) continue;
+        const f = frame(mx, my, deg);
+        const half = Math.hypot(x1 - x0, y1 - y0) / 2;
+        if (base) f.box(-half, -0.12, half, 0.12, 0, baseH, base, base, 0.6);
+        f.box(-0.25, -0.25, 0.25, 0.25, 0, h, color, color, 0.6);
+        f.box(-half, -0.12, half, 0.12, h * 0.8, h * 0.8 + 0.28, color, color);
+        f.box(-half, -0.1, half, 0.1, h * 0.2, h * 0.2 + 0.22, color, color);
+      }
+    }
+  }
+
+  function palm(x, y, h) {
+    const f = frame(x, y, 0);
+    f.box(-0.3, -0.3, 0.3, 0.3, 0, h * 0.55, K.trunk, K.trunk);
+    f.box(-0.24, -0.24, 0.24, 0.24, h * 0.55, h, K.trunk, K.trunk);
+    for (let k = 0; k < 8; k += 1) {
+      const g = frame(x, y, k * 45);
+      const long = k % 2 ? 2.4 : 3.2;
+      g.box(0.1, -0.45, long, 0.45, h - 0.1, h + 0.15, K.frond, K.frond, 0);
+      g.box(0.3, -0.35, long * 0.7, 0.35, h - 0.5, h - 0.3, K.frond2, K.frond2, 0);
+    }
+  }
+
+  // ---- Sexta Compañía del Cuerpo de Bomberos de Quinta Normal (Av. La Estrella) -------------------------------------
+  // Source: Street View photo of the facade (author's image). Measured: footprint from the 2026 satellite image
+  // calibrated against the SAR La Estrella roof (strip ~36 x 9 m centred near (-33, -96)); facade proportions from the
+  // photo (24 m long, 9 m high, 5 glass panels + 3 trucks, 4 windows, 2 wood louvres, framed door). Guessed: the
+  // facade faces north onto the yard (the long side, away from the avenue), the annex at the east end, the roof.
+  function bomberos() {
+    const L = 24.5;
+    const W = 9.5;
+    const H = 9;
+    const f = frame(-37, -96.2, -3);
+    const vf = W / 2;
+    const bu = (s) => L / 2 - s; // s: distance from the east end, as seen by someone facing the facade
+    const panel = (s0, s1, h0, h1, color, off) => f.face("v", vf, 1, bu(s1), bu(s0), h0, h1, color, off);
+
+    f.box(-L / 2, -W / 2, L / 2, W / 2, 0, H, K.slate, K.roof);
+    // Corrugated cladding: panels of two tones every 2.45 m, above the glazing and over the whole right-hand part.
+    for (let k = 0; k * 2.45 < L; k += 1) {
+      if (k % 2 === 0) continue;
+      const s0 = k * 2.45;
+      const s1 = Math.min(L, s0 + 2.45);
+      panel(s0, s1, 5.1, H, K.slate2, 0.04);
+      if (s1 > 13.1) panel(Math.max(s0, 13.1), s1, 0, 5.1, K.slate2, 0.04);
+    }
+    // Ground floor: dark frame with six glass panels and the trucks behind them.
+    panel(0.1, 13.1, 0, 5.1, K.trim, 0.06);
+    const cuts = [0.1, 2.4, 4.7, 7.0, 9.2, 11.5, 13.1];
+    for (let i = 0; i < 6; i += 1) panel(cuts[i] + 0.25, cuts[i + 1] - 0.25, 0.35, 4.4, K.glass, 0.09);
+    for (const t of [
+      { s: 0.7, w: 3.7, color: K.red },
+      { s: 5.0, w: 3.9, color: K.green },
+      { s: 9.5, w: 3.0, color: K.red },
+    ]) {
+      panel(t.s, t.s + t.w, 0.5, 2.5, t.color, 0.12);
+      panel(t.s + 0.2, t.s + t.w - 0.2, 2.5, 3.3, K.white, 0.12);
+    }
+    // Upper floor: four windows with a dark frame, two wood louvres, the framed entrance and the window above it.
+    for (const [s0, s1] of [[1.6, 3.5], [5.8, 7.3], [9.0, 10.5], [11.0, 12.5]]) {
+      panel(s0 - 0.15, s1 + 0.15, 6.35, 8.15, K.trim, 0.06);
+      panel(s0, s1, 6.5, 8.0, K.glass2, 0.09);
+    }
+    for (const [s0, s1] of [[14.3, 16.0], [19.8, 21.0]]) {
+      panel(s0, s1, 2.5, 7.4, K.wood, 0.09);
+      for (let h = 2.8; h < 7.2; h += 0.9) panel(s0, s1, h, h + 0.3, K.woodDark, 0.12);
+    }
+    panel(16.5, 19.2, 0, 4.9, K.trim, 0.06);
+    panel(17.3, 18.7, 0, 3.0, K.wood, 0.09);
+    panel(17.1, 18.5, 3.5, 4.5, K.glass2, 0.09);
+    panel(0, L, H - 0.55, H, K.cap, 0.09); // parapet cap
+    f.box(-4, -1.5, -1, 1.5, H, H + 0.9, K.whiteShade, K.whiteShade, 0); // roof unit
+    // Annex at the east end (guessed: the satellite strip is longer than the facade of the photo).
+    f.box(L / 2, -W / 2, L / 2 + 9, W / 2, 0, 4.3, [0.66, 0.66, 0.63], K.roof);
+    // Concrete forecourt in front of the facade and the iron fence with its palms.
+    drape(worldRing(f, -L / 2 - 1, W / 2, L / 2 + 10, W / 2 + 9), K.concrete, 0.38);
+    const fz = (s, v) => f.xy(bu(s), W / 2 + v);
+    fence([fz(13, 3.6), fz(L + 16, 3.6)], 1.9, K.iron, { gap: 2.6 });
+    palm(...fz(22.5, 6.3), 7.5);
+    palm(...fz(26.5, 7.2), 6.5);
+    noTrees.push(worldRing(f, -L / 2 - 3, -W / 2, L / 2 + 11, W / 2 + 10));
+    edits.push({ rect: [-56, -107, -12, -84], remove: true });
+  }
+
+  // ---- Capilla del Colegio Madre Ana Eugenia (Av. La Estrella 1183) -------------------------------------------------
+  // Source: Street View photo (author's image, 2025). Measured: position and ~28 x 17 m of the white roof from the
+  // satellite image, axes along Av. La Estrella (heading 75 deg). Guessed: heights (the photo has no scale: door 2.8 m,
+  // nave 6.2 m rising to 7.8 m, tower 11.5 m), the porch depth and where the fence and the statue stand.
+  function capilla() {
+    const f = frame(-76.6, 29.8, 75); // u runs north-north-east along the avenue, v to the west, the street is at -v
+    f.shed(-9, -8, 14, 8, 6.2, 7.8, K.white, K.white);
+    // Low porch along the street between the tower and the nave.
+    f.box(-12, -11, 3, -8, 0, 3.0, K.white, K.white);
+    f.top(-12, -11, 3, -10.7, 3.0, K.whiteShade);
+    // Door under a canopy, on the street face of the nave.
+    f.face("v", -8, -1, 5.4, 7.8, 0, 2.9, K.woodDark, 0.06);
+    f.face("v", -8, -1, 5.6, 7.6, 0, 2.8, K.wood, 0.09);
+    f.face("v", -8, -1, 5.6, 7.6, 1.9, 2.1, K.woodDark, 0.12);
+    f.box(4, -9.6, 9.4, -8, 3.2, 3.55, K.white, K.whiteShade, 0);
+    // Cross on the nave (charcoal, thicker than the real one so it reads).
+    f.face("v", -8, -1, 11.7, 12.2, 3.9, 7.0, [0.28, 0.28, 0.29], 0.06);
+    f.face("v", -8, -1, 10.7, 13.2, 5.7, 6.2, [0.28, 0.28, 0.29], 0.06);
+    // Bell tower at the south end: a narrow shaft with a slit, the belfry opening with its bell and a darker cap.
+    f.box(-13, -11, -10.5, -8.5, 0, 11.5, K.white, K.whiteShade);
+    f.face("v", -11, -1, -12.2, -11.3, 4.0, 6.4, K.glass, 0.06);
+    f.face("u", -10.5, 1, -10.4, -9.1, 8.3, 10.2, K.glass, 0.06);
+    f.face("u", -10.5, 1, -10.0, -9.5, 8.6, 9.6, [0.34, 0.27, 0.2], 0.09);
+    f.face("v", -11, -1, -13, -10.5, 8.3, 10.2, K.glass, 0.06);
+    f.box(-13.2, -11.2, -10.3, -8.3, 11.5, 11.9, K.stone, K.stone, 0);
+    // Black iron fence along the front, open at the door, white statue on a pedestal and the yellow guard rail.
+    const fx = (u, v) => f.xy(u, v);
+    const door = fx(6.5, -14);
+    fence([fx(-16, -14), fx(20, -14)], 1.9, K.iron, { gap: 3, gates: [door], gateHalf: 2.2 });
+    f.box(2.4, -12.6, 3.4, -11.6, 0, 1.0, K.stone, K.stone);
+    f.box(2.65, -12.35, 3.15, -11.85, 1.0, 2.7, K.white, K.white, 0);
+    fence([fx(-16, -19.5), fx(20, -19.5)], 1.0, K.yellow, { gap: 2.5 });
+    noTrees.push(worldRing(f, -16, -20, 16, 9));
+    edits.push({ at: [-110, 42], keep: [-200, -200, -96.5, 200] });
+  }
+
+  // ---- Plaza de Armas: iron fence on its whole contour, with gates, and the entrance esplanade -------------------------
+  // Source: the author's description (esplanade before the entrance, fence around the contour). Guessed: the gate
+  // positions and that the main entrance, with the esplanade, is the corner of Av. La Estrella and San Francisco.
+  function plazaFence() {
+    if (!plaza) return;
+    const mid = (a, b, t = 0.5) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const gates = [
+      mid(plaza[0], plaza[1]), // corner Av. La Estrella / San Francisco (main entrance)
+      mid(plaza[13], plaza[0], 0.6), // San Francisco
+      mid(plaza[1], plaza[2]), // Av. La Estrella
+      mid(plaza[6], plaza[7], 0.38), // south
+      [50.2, -5], // east
+    ];
+    const ring = plaza.concat([plaza[0]]);
+    fence(ring, 1.7, K.iron, { gap: 3.2, gates, gateHalf: 3.4 });
+    // Esplanade: a paved apron inside the main entrance, edged in brick.
+    const g = gates[0];
+    const a = Math.atan2(plaza[1][1] - plaza[0][1], plaza[1][0] - plaza[0][0]);
+    const f = frame(g[0], g[1], (a * 180) / Math.PI);
+    drape(worldRing(f, -6, 2, 6, 13), K.paving, 0.47);
+    drape(worldRing(f, -6, 2, 6, 3), K.brick, 0.5);
+    drape(worldRing(f, -6, 12, 6, 13), K.brick, 0.5);
+    drape(worldRing(f, -6, 3, -5, 12), K.brick, 0.5);
+    drape(worldRing(f, 5, 3, 6, 12), K.brick, 0.5);
+    noTrees.push(worldRing(f, -7, 1.5, 7, 14));
+  }
+
+
+  // Rows of windows on a wall: floors is [[h0, h1], ...]; every `pitch` m, `w` wide, with a pale sill.
+  function windows(f, axis, k, sign, a0, a1, floors, { pitch = 3.1, w = 1.5, glass = K.glass2, sill = K.white } = {}) {
+    for (const [h0, h1] of floors) {
+      for (let a = a0 + 1.2; a + w <= a1 - 0.8; a += pitch) {
+        f.face(axis, k, sign, a - 0.12, a + w + 0.12, h0 - 0.12, h1 + 0.1, K.trim, 0.06);
+        f.face(axis, k, sign, a, a + w, h0, h1, glass, 0.09);
+        f.face(axis, k, sign, a - 0.15, a + w + 0.15, h0 - 0.3, h0 - 0.12, sill, 0.09);
+      }
+    }
+  }
+
+  // ---- Escuela Básica Estrella de Chile (San Francisco / Diagonal Dagoberto Godoy) -----------------------------------
+  // Source: two Street View photos from San Francisco (author's images, 2025). Measured: the footprint from the
+  // 2026 satellite image (U of three wings around a courtyard, gym closing the south-east, ~58 x 78 m). Seen in the
+  // photos: three yellow floors with rows of small windows and a white louvred band under the roof, a long low yellow
+  // wall with the school's name along the street and a white gate fence. Guessed: floor height (3.3 m), the roof
+  // colour, which faces carry windows, and the gym (seen only from above: grey vault).
+  function escuela() {
+    const H = 10;
+    const floors = [[1.0, 2.5], [4.3, 5.8], [7.6, 9.1]];
+    const wing = (x0, y0, x1, y1, windowFaces) => {
+      const f = frame((x0 + x1) / 2, (y0 + y1) / 2, 0);
+      const w = x1 - x0;
+      const d = y1 - y0;
+      f.box(-w / 2, -d / 2, w / 2, d / 2, 0, H, K.schoolYellow, K.roof);
+      f.box(-w / 2 - 0.3, -d / 2 - 0.3, w / 2 + 0.3, d / 2 + 0.3, H - 0.5, H, K.schoolYellow2, null, 0);
+      if (windowFaces.includes("N")) windows(f, "v", d / 2, 1, -w / 2, w / 2, floors);
+      if (windowFaces.includes("S")) windows(f, "v", -d / 2, -1, -w / 2, w / 2, floors);
+      if (windowFaces.includes("E")) windows(f, "u", w / 2, 1, -d / 2, d / 2, floors);
+      if (windowFaces.includes("W")) windows(f, "u", -w / 2, -1, -d / 2, d / 2, floors);
+      if (windowFaces.includes("N")) {
+        // white louvred band under the roof, as in the photos
+        f.face("v", d / 2, 1, -w / 2 + 1, w / 2 - 1, 8.0, 9.2, K.white, 0.12);
+      }
+    };
+    wing(317, 34, 371, 48, "NS");
+    wing(358, -2, 371, 34, "EW");
+    wing(304, -27, 319, 34, "EW");
+    // Gym: grey vaulted roof, yellow walls, closing the courtyard to the south-east.
+    const g = frame(350, -15, 0);
+    g.box(-18, -12.5, 18, 12.5, 0, 7.5, K.schoolYellow, [0.62, 0.63, 0.63]);
+    g.box(-18.4, -12.9, 18.4, 12.9, 7.0, 7.5, K.gray, null, 0);
+    for (let u = -14; u <= 14; u += 4.7) g.face("v", 12.5, 1, u, u + 1.6, 3.2, 5.6, K.glass, 0.06);
+    // Courtyard floor and the street wall with its gate.
+    drape([[320, -2], [358, -2], [358, 34], [320, 34]], K.stone, 0.4);
+    const wall = (x0, x1, h) => {
+      const f = frame((x0 + x1) / 2, 54, 0);
+      f.box(-(x1 - x0) / 2, -0.3, (x1 - x0) / 2, 0.3, 0, h, K.schoolYellow, K.schoolYellow2);
+    };
+    wall(304, 326, 2.4);
+    wall(352, 372, 2.4);
+    fence([[326, 54], [352, 54]], 2.2, K.white, { gap: 2.4, base: K.schoolYellow, baseH: 0.9 });
+    noTrees.push(worldRing(frame(338, 10, 0), -36, -40, 36, 40));
+    edits.push({ rect: [298, -36, 372, 53], remove: true });
+  }
+
+  // ---- Fundación Gantz, Hospital del Niño con Fisura (El Lazo 8545-8552) --------------------------------------------
+  // Source: one Street View photo from El Lazo (author's image, 2025): a single white storey with a low roof behind a
+  // lawn and a black iron fence on grey pillars, the foundation's sign on the left. Measured: footprint from the
+  // satellite image (a long band with a cross wing, ~46 x 24 m). Guessed: height 3.4 m, the roof pitch and the wing.
+  function gantz() {
+    const f = frame(340, -91, 0);
+    f.shed(-23, -5, 23, 4, 3.2, 4.3, K.gantzWall, K.gantzRoof);
+    windows(f, "v", -5, -1, -23, 23, [[1.0, 2.4]], { pitch: 3.6, w: 2.0, glass: K.glass });
+    f.face("v", -5, -1, -3, -0.8, 0, 2.5, K.woodDark, 0.09); // entrance
+    f.box(-4.5, -8.5, 0.5, -5, 2.7, 3.0, K.white, K.whiteShade, 0); // canopy
+    const w = frame(321, -84, 0);
+    w.box(-5, -9, 5, 9, 0, 3.3, K.gantzWall, K.gantzRoof);
+    drape([[333, -104], [355, -104], [355, -96], [333, -96]], K.paving, 0.4); // walk to the entrance
+    // Fence on grey pillars along El Lazo (the street is at y = -127), solid dark panel at the west end.
+    const pts = [[292, -120], [366, -120]];
+    fence(pts, 2.2, K.iron, { gap: 3 });
+    for (let x = 292; x <= 366; x += 6) {
+      const q = frame(x, -120, 0);
+      q.box(-0.4, -0.4, 0.4, 0.4, 0, 2.5, K.stone, K.stone, 0.6);
+    }
+    const wall = frame(301, -120, 0);
+    wall.box(-9, -0.2, 9, 0.2, 0, 2.3, [0.2, 0.22, 0.23], [0.2, 0.22, 0.23]);
+    edits.push({ rect: [296, -112, 366, -76], remove: true });
+  }
+
+  // ---- Escuela Santa Beatriz (Av. La Estrella 1082) ----------------------------------------------------------------
+  // Source: Street View photo from the avenue (author's image, 2025): two storeys, cream walls with a blue band, the
+  // blue name sign, a canopy over the entrance, black gate between yellow walls, yellow guard rail on the pavement.
+  // Measured: the broken footprint of the generic building is replaced; position from the satellite image (set back
+  // ~12 m from the avenue, with a concrete forecourt). Guessed: depths, heights, and the one-storey wing behind.
+  function santaBeatriz() {
+    const f = frame(-96, -108, 80.8);
+    f.box(-16, 0, 16, 11, 0, 7.6, K.cream, K.roofBrown);
+    f.box(-16.2, -0.2, 16.2, 11.2, 6.2, 7.6, K.blue, null, 0); // blue top band
+    f.face("v", 0, -1, -16, 16, 3.0, 4.1, K.blue, 0.06); // sign band
+    f.face("v", 0, -1, -9, 9, 4.6, 6.2, K.cream, 0.09); // academic banner
+    f.face("v", 0, -1, -8.3, 8.3, 4.8, 6.0, [0.86, 0.78, 0.5], 0.12);
+    windows(f, "v", 0, -1, -16, -9, [[4.5, 5.9]], { pitch: 3.0, w: 1.6, sill: K.cream });
+    windows(f, "v", 0, -1, 9, 16, [[4.5, 5.9]], { pitch: 3.0, w: 1.6, sill: K.cream });
+    f.box(-3.5, -3.2, 3.5, 0, 2.7, 3.0, [0.86, 0.66, 0.2], [0.86, 0.66, 0.2], 0); // awning
+    f.face("v", 0, -1, -2.6, 2.6, 0, 2.6, K.glass, 0.06);
+    f.box(-16, 11, 16, 42, 0, 4.5, K.cream, K.roofBrown); // one-storey wing behind (guess)
+    drape(worldRing(f, -17, -14, 17, 0), K.concrete, 0.4);
+    const fx = (u, v) => f.xy(u, v);
+    fence([fx(-20, -13), fx(20, -13)], 2.1, K.iron, { gap: 2.6, gates: [fx(0, -13)], gateHalf: 3 });
+    const yellowWall = (u0, u1) => {
+      const q = frame(...fx((u0 + u1) / 2, -13), 80.8);
+      q.box(-(u1 - u0) / 2, -0.3, (u1 - u0) / 2, 0.3, 0, 2.5, K.yellow, K.yellow);
+    };
+    yellowWall(-8, -3.2);
+    yellowWall(3.2, 4.4);
+    fence([fx(-26, -17.5), fx(26, -17.5)], 1.0, K.yellow, { gap: 2.5 });
+    palm(...fx(-19, 1), 7);
+    palm(...fx(19, 2), 7.5);
+    noTrees.push(worldRing(f, -18, -18, 18, 44));
+    edits.push({ rect: [-160, -130, -102, -85], remove: true });
+  }
+
+  // ---- Colegio Madre Ana Eugenia, frente por Av. La Estrella ---------------------------------------------------------
+  // Source: Street View photo (author's image): from the street only a grey iron fence on a red base and three palms
+  // inside are seen; the school buildings behind are not visible, so they stay the generic ones (tile roofs).
+  function madreAna() {
+    const f = frame(-76.6, 29.8, 75);
+    const a = f.xy(-16, -14);
+    const ang = (260.8 * Math.PI) / 180;
+    const b = [a[0] + Math.cos(ang) * 62, a[1] + Math.sin(ang) * 62];
+    fence([a, b], 2.4, K.gray, { gap: 2.4, base: [0.7, 0.2, 0.18], baseH: 0.8, gates: [[a[0] + Math.cos(ang) * 30, a[1] + Math.sin(ang) * 30]], gateHalf: 3 });
+    for (const d of [8, 18, 29]) palm(a[0] + Math.cos(ang) * d + 6.5, a[1] + Math.sin(ang) * d + 1, 9);
+  }
+
+  // ---- SAR La Estrella (Servicio de Alta Resolutividad) ------------------------------------------------------------
+  // Source: one Street View photo from El Lazo 8712 (author's image): a white building with arched and grated windows
+  // behind a white wall with blue panels and a blue iron gate. Guessed: that the wall belongs to the SAR lot (it is
+  // in front of the low white building at x 150-166); the SAR's main roof (the big grey roof at x 59-97) is only
+  // seen from above, so it keeps its generic volume, painted white with a light roof.
+  function sar() {
+    const x0 = 120;
+    const x1 = 192;
+    const y = -123;
+    for (let x = x0; x <= x1; x += 6) {
+      const q = frame(x, y, 0);
+      q.box(-0.35, -0.35, 0.35, 0.35, 0, 3.1, K.white, K.white, 0.6);
+    }
+    const base = frame((x0 + x1) / 2, y, 0);
+    const L = (x1 - x0) / 2;
+    base.box(-L, -0.15, L, 0.15, 0, 1.6, K.white, K.white);
+    base.box(-L, -0.12, L, 0.12, 1.6, 2.9, K.blue, K.blue, 0);
+    fence([[x0, y], [x1, y]], 3.4, K.blueDark, { gap: 3, gates: [[166, y]], gateHalf: 3 });
+    const gate = frame(166, y, 0);
+    gate.box(-2.6, -0.1, 2.6, 0.1, 0, 2.7, K.blue, K.blue, 0);
+    edits.push({ paint: [55, -70, 135, -4], wall: [0.94, 0.94, 0.92], roof: [0.78, 0.79, 0.8] });
+    edits.push({ paint: [145, -100, 172, -78], wall: [0.94, 0.94, 0.92], roof: [0.74, 0.75, 0.76] });
+  }
+
+  bomberos();
+  capilla();
+  plazaFence();
+  escuela();
+  gantz();
+  santaBeatriz();
+  madreAna();
+  sar();
+  return { edits, noTrees };
+}

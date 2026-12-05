@@ -727,7 +727,8 @@ def main() -> None:
         if not inside(mid[0], mid[1], commune):
             continue
         item = {"k": street_class(kind), "p": [[round(x), round(y)] for x, y in simplified]}
-        if tags.get("name") and item["k"] <= 3:
+        # Every class keeps its name: the map labels avenues from afar and pasajes only up close.
+        if tags.get("name"):
             item["n"] = tags["name"]
         streets.append(item)
 

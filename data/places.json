@@ -49,7 +49,13 @@
       "summary": "Plaza, San Pablo y Teniente Cruz.",
       "lon": -70.748,
       "lat": -33.442,
-      "zoom": 2.2
+      "zoom": 2.2,
+      "box": [
+        -180,
+        -1680,
+        1400,
+        240
+      ]
     },
     {
       "id": "sur",
@@ -148,6 +154,50 @@
         "municipalidad",
         "aeropuerto",
         "caren"
+      ]
+    },
+    {
+      "id": "revision-casco",
+      "name": "Revisión del casco",
+      "summary": "Los 31 hitos del casco, uno a uno, para compararlos con el mapa real.",
+      "box": [
+        -180,
+        -1680,
+        1400,
+        240
+      ],
+      "stops": [
+        "plaza",
+        "sexta-compania-del-cuerpo-de-bomberos-de-quinta-",
+        "colegio-madre-ana-eugenia",
+        "escuela-basica-n-1058-santa-beatriz",
+        "escuela-basica-san-jorge-de-pudahuel",
+        "escuela-particular-helen-rachel-s-school",
+        "colegio-ministro-diego-portales",
+        "escuela-industrial-pudahuel",
+        "liceo-municipal-centro-educacional-pudahuel",
+        "parque-santiago-amengual",
+        "colegio-el-salitre",
+        "parque-claudio-arrau",
+        "escuela-monsenor-carlos-oviedo",
+        "municipalidad",
+        "anfiteatro-pudahuel",
+        "juzgados",
+        "parque-siglo-xxi",
+        "prefectura-stgo-occidente",
+        "26-comisaria-pudahuel",
+        "estadio-modelo-de-pudahuel",
+        "registro-civil",
+        "biblioteca-municipal-de-pudahuel",
+        "ascension",
+        "metro-pudahuel",
+        "escuela-basica-melvyn-jones",
+        "notaria-2",
+        "colegio-basica-melvin-jones",
+        "persa",
+        "fundacion-gantz-hospital-de-ninos-con-fisuras",
+        "escuela-estrella-de-chile",
+        "parque-san-andres"
       ]
     }
   ],

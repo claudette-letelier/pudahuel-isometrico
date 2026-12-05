@@ -1,7 +1,8 @@
-import { IsoMap } from "./map.js?v=29";
+import { IsoMap, PIN_COLORS } from "./map.js?v=50";
 
 const canvas = document.querySelector("#map");
 const map = new IsoMap(canvas);
+window.__map = map; // for debugging from the console (focus, carCount…), like Talca's __look
 const statusEl = document.querySelector("#status");
 const scaleEl = document.querySelector("#scale");
 const layersEl = document.querySelector("#layers");
@@ -62,7 +63,8 @@ function renderLayers() {
       const button = document.createElement("button");
       button.type = "button";
       button.className = `layer${state.enabled.has(layer.id) ? " is-on" : ""}`;
-      button.innerHTML = `<span>${layer.name}</span><span class="count">${items.length}</span>`;
+      button.style.setProperty("--cc", PIN_COLORS[layer.id] || "#2F6F62");
+      button.innerHTML = `<span><i class="dot" aria-hidden="true"></i>${layer.name}</span><span class="count">${items.length}</span>`;
       button.setAttribute("aria-pressed", String(state.enabled.has(layer.id)));
       button.addEventListener("click", () => {
         if (state.enabled.has(layer.id)) state.enabled.delete(layer.id);
@@ -124,7 +126,7 @@ function renderTours() {
     button.type = "button";
     button.className = "tour";
     button.innerHTML = `<strong>${tour.name}</strong><span>${tour.summary}</span>`;
-    button.addEventListener("click", () => startTour(stops));
+    button.addEventListener("click", () => startTour(stops, tour.box));
     toursEl.append(button);
   }
 }
@@ -136,17 +138,40 @@ function openSector(sector) {
   showPlace(null, false);
   const [x, y] = toGrid(sector.lon, sector.lat);
   map.focus(x, y, sector.zoom);
+  map.setOutline(sector.box || null);
   history.replaceState(null, "", `#sector-${sector.id}`);
   for (const button of toursEl.querySelectorAll("[data-sector]")) {
     button.classList.toggle("is-on", button.dataset.sector === sector.id);
   }
 }
 
-function startTour(stops) {
+function startTour(stops, box, index = 0) {
   tourStops = stops;
-  tourIndex = 0;
+  tourIndex = Math.max(0, Math.min(stops.length - 1, index));
+  map.setOutline(box || null);
   openStop();
 }
+
+function stepTour(delta) {
+  const next = tourIndex + delta;
+  if (next < 0 || next >= tourStops.length) return;
+  tourIndex = next;
+  openStop();
+}
+
+function syncTourControls(id) {
+  const index = tourStops.findIndex((stop) => stop.id === id);
+  const box = document.querySelector("#card-tour");
+  box.hidden = index < 0;
+  if (index < 0) return;
+  tourIndex = index;
+  document.querySelector("#tour-pos").textContent = `${index + 1} de ${tourStops.length}`;
+  document.querySelector("#tour-prev").disabled = index === 0;
+  document.querySelector("#tour-next").disabled = index === tourStops.length - 1;
+}
+
+document.querySelector("#tour-prev").addEventListener("click", () => stepTour(-1));
+document.querySelector("#tour-next").addEventListener("click", () => stepTour(1));
 
 function openStop() {
   const place = tourStops[tourIndex];
@@ -173,6 +198,7 @@ function showPlace(id, move) {
   document.querySelector("#card-summary").textContent = place.summary;
   document.querySelector("#card-source").textContent = `Fuente: ${place.source}`;
   card.hidden = false;
+  syncTourControls(place.id);
   if (move) map.focus(place.x, place.y, Math.max(map.cam.zoom, 5));
   history.replaceState(null, "", `#${place.id}`);
   syncMap();
@@ -253,8 +279,8 @@ map.resize();
 frame();
 
 const [city, catalog, usos] = await Promise.all([
-  fetch("data/scene.json").then((response) => response.json()),
-  fetch("data/places.json?v=5").then((response) => response.json()),
+  fetch("data/scene.json?v=2").then((response) => response.json()),
+  fetch("data/places.json?v=6").then((response) => response.json()),
   fetch("data/usos.json?v=1").then((response) => response.json()).catch(() => []),
 ]);
 city.usos = usos;
@@ -264,6 +290,8 @@ for (const layer of catalog.layers) {
   if (!layer.off) state.enabled.add(layer.id);
 }
 map.setCity(city);
+const rotParam = Number(new URLSearchParams(location.search).get("rot"));
+if (rotParam) map.rotate(rotParam);
 syncMap();
 renderLayers();
 renderTours();
@@ -272,7 +300,13 @@ const hash = location.hash.replace("#", "");
 const sector = hash.startsWith("sector-")
   ? (catalog.sectors || []).find((item) => item.id === hash.slice(7))
   : null;
-if (sector) {
+const tourHash = hash.match(/^recorrido-(.+?)(?:-(\d+))?$/);
+const tour = tourHash ? (catalog.tours || []).find((item) => item.id === tourHash[1]) : null;
+if (tour) {
+  setTab("recorridos");
+  const stops = tour.stops.map((id) => catalog.places.find((place) => place.id === id)).filter(Boolean);
+  startTour(stops, tour.box, tourHash[2] ? Number(tourHash[2]) - 1 : 0);
+} else if (sector) {
   setTab("recorridos");
   openSector(sector);
 } else if (hash) {

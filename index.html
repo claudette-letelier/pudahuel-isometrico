@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,560;1,9..144,500&family=Outfit:wght@380;500;640&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=45">
 </head>
 <body>
   <div id="app">
@@ -75,6 +75,11 @@
         <p id="card-address"></p>
         <p id="card-summary"></p>
         <p id="card-source"></p>
+        <div id="card-tour" hidden>
+          <button type="button" id="tour-prev" aria-label="Hito anterior">← Anterior</button>
+          <span id="tour-pos"></span>
+          <button type="button" id="tour-next" aria-label="Hito siguiente">Siguiente →</button>
+        </div>
       </article>
     </aside>
 
@@ -94,6 +99,6 @@
     </main>
   </div>
   <script src="vendor/three.min.js"></script>
-  <script type="module" src="js/app.js?v=29"></script>
+  <script type="module" src="js/app.js?v=52"></script>
 </body>
 </html>

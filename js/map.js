@@ -1,20 +1,22 @@
+import { buildHitos } from "./hitos.js?v=50";
 const EL = Math.PI / 6;
+function hexRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
 const BASEH = 3200;
 const DIST = 8000;
 const HOME_ZOOM = matchMedia("(max-width: 760px)").matches ? 5 : 6;
 
+// Palettes from Talca (src/js/35-palettes.js): flat roofs of the big OSM buildings in warm greys, walls in pale
+// washed tones. The scene is a warm, slightly faded summer: no saturated orange slabs.
 const ROOF = [
-  [0.77, 0.42, 0.27],
-  [0.91, 0.86, 0.78],
-  [0.65, 0.69, 0.71],
-  [0.55, 0.36, 0.29],
+  hexRgb("#9D9A93"),
+  hexRgb("#B3AFA6"),
+  hexRgb("#8C8A86"),
+  hexRgb("#C4BFB3"),
 ];
-const WALL = [
-  [0.82, 0.76, 0.67],
-  [0.87, 0.82, 0.74],
-  [0.77, 0.76, 0.74],
-  [0.82, 0.72, 0.65],
-];
+const WALL = ["#EFE7D6", "#E8D4B8", "#DFC6A8", "#F1EBE0", "#D9CFC0", "#E7C9B0", "#CFD6C8", "#E3D7A8"].map(hexRgb);
 const WIDTHS = [18, 15, 13, 11, 8.5, 7, 5.5, 5];
 
 // Plaza de Armas (OSM way 205164386). The walks and the amphitheater sit inside this ring.
@@ -78,8 +80,6 @@ const STALL = [
 ];
 const PERSA_PAVE = [0.47, 0.46, 0.44];
 const PERSA_CURB = [0.78, 0.76, 0.7];
-const TILE = [0.71, 0.34, 0.22];
-const TILE_DARK = [0.58, 0.28, 0.19];
 const WALL_HOUSE = [0.91, 0.87, 0.8];
 const LAWN = [
   [0.62, 0.73, 0.42],
@@ -95,23 +95,6 @@ function inCasco(x, y) {
 // a recipe by its distance to the plaza: antiguo (tile roofs, lawns) near it, poblacion (zinc, bare yards) and villa
 // (one roof colour for the whole barrio) further out.
 const BAR_G = 280;
-const ZINC = [
-  [0.56, 0.6, 0.62],
-  [0.66, 0.69, 0.7],
-  [0.5, 0.53, 0.54],
-  [0.6, 0.63, 0.63],
-];
-const ZINC_ACCENT = [
-  [0.62, 0.4, 0.3],
-  [0.45, 0.55, 0.64],
-  [0.5, 0.6, 0.45],
-];
-const VILLA_ROOFS = [TILE, [0.55, 0.36, 0.29], [0.5, 0.53, 0.54], [0.62, 0.45, 0.33]];
-const YARD_EARTH = [
-  [0.74, 0.67, 0.52],
-  [0.68, 0.64, 0.5],
-  [0.78, 0.72, 0.58],
-];
 
 function hash2(a, b, s) {
   const v = Math.sin(a * 127.1 + b * 311.7 + s * 74.7) * 43758.5453;
@@ -124,9 +107,9 @@ function barrioStyle(i, j) {
   const d = Math.hypot(sx, sy);
   const r = hash2(i, j, 3);
   const kind = d < 1600 ? (r < 0.8 ? "antiguo" : "pob") : d < 3200 ? (r < 0.2 ? "antiguo" : r < 0.65 ? "pob" : "villa") : r < 0.15 ? "antiguo" : r < 0.55 ? "pob" : "villa";
-  const villaRoof = VILLA_ROOFS[Math.floor(hash2(i, j, 4) * VILLA_ROOFS.length)];
+  const villaFam = roofFamily(ROOF_MIX.villa, hash2(i, j, 4));
   const villaWall = WALL[Math.floor(hash2(i, j, 5) * WALL.length)];
-  return { sx, sy, kind, villaRoof, villaWall, lawn: kind !== "pob" };
+  return { sx, sy, kind, villaFam, villaWall, lawn: kind !== "pob" };
 }
 
 function makeBarrios(blocks) {
@@ -191,28 +174,63 @@ function makeBarrios(blocks) {
   return { styleAt, blockStyles: items.map((item) => item.style) };
 }
 
+// Roof families in two tones, and the mix each barrio draws from (Talca 50-city.js, CP.roof and MIX, read from the
+// satellite image): the old barrios are dark weathered tile, rust and old zinc; the poblaciones a field of zinc with a
+// few painted sheets; a villa takes one family for all its houses and alternates its two tones house by house.
+const ROOF_FAM = {
+  zinc: ["#CFD2CF", "#C0C4C4"],
+  zincOld: ["#A7AFB1", "#98A2A6"],
+  rust: ["#8F5C42", "#7D503B"],
+  red: ["#A9493A", "#954134"],
+  green: ["#62806A", "#557461"],
+  blue: ["#5B7592", "#4D6782"],
+  tile: ["#B5563B", "#A54C36"],
+  tileOld: ["#8F5644", "#7D4B3C"],
+};
+for (const key in ROOF_FAM) ROOF_FAM[key] = ROOF_FAM[key].map(hexRgb);
+const ROOF_MIX = {
+  core: [["tileOld", 45], ["tile", 15], ["rust", 20], ["zincOld", 20]],
+  old: [["tileOld", 30], ["rust", 25], ["zincOld", 25], ["zinc", 15], ["tile", 5]],
+  pob: [["zinc", 35], ["zincOld", 30], ["rust", 15], ["red", 10], ["green", 5], ["blue", 5]],
+  villa: [["zinc", 30], ["zincOld", 15], ["red", 30], ["tile", 15], ["green", 10]],
+};
+function roofFamily(mix, r) {
+  let total = 0;
+  for (const [, w] of mix) total += w;
+  let x = r * total;
+  for (const [fam, w] of mix) {
+    x -= w;
+    if (x < 0) return fam;
+  }
+  return mix[0][0];
+}
+
 function houseRoof(style, x, y, tall) {
   if (tall) return null;
-  if (style.kind === "antiguo") return hash2(x, y, 6) < 0.3 ? TILE_DARK : TILE;
-  if (style.kind === "villa") return style.villaRoof;
-  const r = hash2(x, y, 7);
-  return r < 0.28 ? ZINC_ACCENT[Math.floor(hash2(x, y, 8) * ZINC_ACCENT.length)] : ZINC[Math.floor(hash2(x, y, 9) * ZINC.length)];
+  const tone = hash2(x, y, 6) < 0.5 ? 0 : 1;
+  if (style.kind === "villa") return ROOF_FAM[style.villaFam][tone];
+  const mix = style.kind === "antiguo" ? (Math.hypot(x, y) < 700 ? ROOF_MIX.core : ROOF_MIX.old) : ROOF_MIX.pob;
+  return ROOF_FAM[roofFamily(mix, hash2(x, y, 7))][tone];
 }
 
 function houseWall(style, x, y) {
   return style.kind === "villa" ? style.villaWall : style.kind === "antiguo" ? WALL_HOUSE : WALL[Math.floor(hash2(x, y, 10) * WALL.length)];
 }
 
+// Layer colours in Talca's register (src/style.css, --c-*): deep inks that read on the pale map, with a light ring.
 export const PIN_COLORS = {
-  tribunales: "#e07a5f",
-  notarial: "#e0b15a",
-  seguridad: "#6aa6c9",
-  gobierno: "#d36b86",
-  cultura: "#7dba9a",
-  colegios: "#c3d07a",
-  historia: "#d39a62",
-  hitos: "#f2a488",
+  tribunales: "#7A1F3D",
+  notarial: "#8A6D12",
+  seguridad: "#2E5E8C",
+  gobierno: "#5E4B8B",
+  cultura: "#B4532A",
+  colegios: "#4F7A3A",
+  historia: "#1F2A44",
+  hitos: "#2F6F62",
 };
+// Pin priority (lower first, Talca's p): which pins and labels win a collision and from what zoom they show a name.
+const PIN_RANK = { gobierno: 0, tribunales: 0, hitos: 1, notarial: 1, seguridad: 2, cultura: 2, historia: 2, colegios: 3 };
+const LABEL_ZOOM = [2.2, 3.6, 5.5, 9];
 
 function relief(delta) {
   const sign = Math.sign(delta);
@@ -351,10 +369,68 @@ export class IsoMap {
 
   setCity(city) {
     this.city = city;
+    this._streetLabelCache = null;
     this._decodeElevation(city.elevation);
     this._build(city);
     this.ready = true;
     this.focus(0, 0, HOME_ZOOM);
+  }
+
+  // Dashed outline of a sector box [x0, y0, x1, y1] in grid metres, drawn over everything (null removes it). Only the
+  // dashes inside the commune are kept, so the box stops at the edge of the diorama. Line width and dashes follow the
+  // zoom (about 3.5 screen pixels) and are rebuilt when it changes enough, so the line reads at any scale.
+  setOutline(box) {
+    this._outlineBox = box || null;
+    this._outlineKey = null;
+    this._buildOutline();
+  }
+
+  _outlineWidth() {
+    const mPerPx = BASEH / this.cam.zoom / (this.H || 900);
+    return Math.min(18, Math.max(3, 3.5 * mPerPx));
+  }
+
+  _buildOutline() {
+    if (this.outline) {
+      this.scene.remove(this.outline);
+      this.outline.geometry.dispose();
+      this.outline.material.dispose();
+      this.outline = null;
+    }
+    this.dirty = true;
+    if (!this._outlineBox || !this.elev) return;
+    const width = this._outlineWidth();
+    this._outlineKey = Math.round(width * 2);
+    const [x0, y0, x1, y1] = this._outlineBox;
+    const bucket = new Bucket();
+    // Cyan over a dark casing: the terracotta roofs swallowed an orange line.
+    const dash = width * 6;
+    const gap = width * 3.5;
+    const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    for (let e = 0; e < 4; e += 1) {
+      const [ax, ay] = corners[e];
+      const [bx, by] = corners[(e + 1) % 4];
+      const len = Math.hypot(bx - ax, by - ay);
+      const dx = (bx - ax) / len;
+      const dy = (by - ay) / len;
+      for (let s = 0; s < len; s += dash + gap) {
+        const e0 = Math.min(s + dash, len);
+        const p0 = [ax + dx * s, ay + dy * s];
+        const p1 = [ax + dx * e0, ay + dy * e0];
+        if (!this._inRing((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)) continue;
+        const v = (x, y) => [x, this._height(x, y) + 1.2, -y];
+        for (const [w, color] of [[width * 1.8, [0.06, 0.09, 0.15]], [width, [0.1, 0.86, 0.96]]]) {
+          const nx = -dy * w * 0.5;
+          const ny = dx * w * 0.5;
+          const q = [v(p0[0] + nx, p0[1] + ny), v(p1[0] + nx, p1[1] + ny), v(p1[0] - nx, p1[1] - ny), v(p0[0] - nx, p0[1] - ny)];
+          bucket.up(q[0], q[1], q[2], color);
+          bucket.up(q[0], q[2], q[3], color);
+        }
+      }
+    }
+    this.outline = bucket.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, opacity: 0.95 }));
+    this.outline.renderOrder = 10;
+    this.scene.add(this.outline);
   }
 
   setPlaces(places, visible) {
@@ -464,6 +540,7 @@ export class IsoMap {
     }
     const cast = this.cam.zoom >= 0.9;
     if (this.buildings) this.buildings.castShadow = cast;
+    if (this.hitos) this.hitos.castShadow = cast;
     this._renderPixel();
     this._drawOverlay();
     this.dirty = false;
@@ -568,9 +645,11 @@ export class IsoMap {
   _decodeElevation(elev) {
     const [nx, ny] = elev.n;
     const z = new Float32Array(nx * ny);
+    const real = new Float32Array(nx * ny);
     let acc = 0;
     for (let i = 0; i < elev.h.length; i += 1) {
       acc += elev.h[i];
+      real[i] = acc / 10;
       z[i] = relief(acc / 10);
     }
     let zmin = Infinity;
@@ -579,7 +658,7 @@ export class IsoMap {
       if (z[i] < zmin) zmin = z[i];
       if (z[i] > zmax) zmax = z[i];
     }
-    this.elev = { o: elev.o, s: elev.s, nx, ny, z, zmin, zmax };
+    this.elev = { o: elev.o, s: elev.s, nx, ny, z, real, zmin, zmax };
   }
 
   _inRing(x, y) {
@@ -619,15 +698,17 @@ export class IsoMap {
   }
 
   _build(city) {
-    for (const mesh of [this.terrain, this.edge, this.ground, this.waterMesh, this.buildings, this.trees]) {
+    for (const mesh of [this.terrain, this.edge, this.ground, this.waterMesh, this.buildings, this.hitos, this.cars, this.trees]) {
       if (!mesh) continue;
       this.scene.remove(mesh);
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
+    this._groundColors(city.cover);
     const ground = new Bucket();
     const water = new Bucket();
     const built = new Bucket();
+    const hitosBucket = new Bucket();
     const yard = [0.74, 0.68, 0.56];
     const park = [0.5, 0.62, 0.36];
     // Asphalt like Talca's (#65615D): the old cream road was indistinguishable from the pale sidewalks.
@@ -657,7 +738,8 @@ export class IsoMap {
     for (let index = 0; index < (city.cover || []).length; index += 1) {
       const item = city.cover[index];
       if (item.k === "farm" || item.k === "orchard") this._plots(ground, item.p, plots, 0.08);
-      else this._drape(ground, item.p, (coverColor[item.k] || coverColor.meadow)[index % (coverColor[item.k] || coverColor.meadow).length], 0.08);
+      // forest, scrub, meadow and pits are painted on the terrain's nodes (_groundColors); yards stay as patches
+      else if (item.k === "yard") this._drapeFine(ground, item.p, coverColor.yard[index % coverColor.yard.length], 0.08);
     }
     // One ground layer per block: two layers 4 cm apart (dirt under lawn) z-fight in diagonal stripes at this distance.
     const barrios = makeBarrios(city.blocks || []);
@@ -674,7 +756,9 @@ export class IsoMap {
       }
       this._drapeFine(ground, block.p, color, 0.2);
     }
-    for (const ring of city.parks || []) this._drapeFine(ground, ring, park, 0.28, 6e6);
+    // Parks over 100 ha are nature reserves, not lawns (the Laguna Carén park, 999 ha of hills, scrub and a lagoon):
+    // their ground is CONAF's cover on the terrain (_groundColors). Before, it was one flat green plane over the relief.
+    for (const ring of city.parks || []) if (ringArea(ring) <= 1e6) this._drapeFine(ground, ring, park, 0.28, 6e6);
     this._plaza(ground);
     // The persa is an asphalt esplanade with pale curbs (Esri imagery): streets and sidewalks (0.5+) go over it.
     // In 8 m cells: _drape only lifts the ring's vertices, and a 570 m lot would cut through the relief and bury the stalls.
@@ -693,7 +777,7 @@ export class IsoMap {
     }
     curb.push(curb[0]);
     this._ribbon(ground, curb, 1.2, PERSA_CURB, 0.46);
-    for (const ring of city.airport || []) this._drape(ground, ring, apron, 0.16);
+    for (const ring of city.airport || []) this._drapeFine(ground, ring, apron, 0.16, 2e7);
     for (const street of city.streets || []) {
       const width = WIDTHS[street.k] || 5;
       const pale = street.k <= 1 ? highway : road;
@@ -711,16 +795,34 @@ export class IsoMap {
     }
     this.edge = this._edgeWall(city.boundary);
 
+    // Hand-modelled landmarks (js/hitos.js) replace or trim the generic footprint under them.
+    const hitos = buildHitos({
+      S: hitosBucket,
+      height: (x, y) => this._height(x, y),
+      drape: (ring, color, lift) => this._drapeFine(ground, ring, color, lift),
+      plaza: PLAZA,
+    });
+    this._hitoEdits = hitos.edits;
+    this._hitoNoTrees = hitos.noTrees;
     for (const building of city.buildings || []) {
-      const [cx, cy] = centroid(building.p);
+      let ring = building.p;
+      let [cx, cy] = centroid(ring);
       if (pointInRing(cx, cy, PERSA)) continue;
+      if (hitos.edits.some((e) => e.remove && cx >= e.rect[0] && cx <= e.rect[2] && cy >= e.rect[1] && cy <= e.rect[3])) continue;
+      const trim = hitos.edits.find((e) => e.keep && pointInRing(e.at[0], e.at[1], ring));
+      if (trim) {
+        ring = clipToRect(ring, ...trim.keep);
+        if (ring.length < 3) continue;
+        [cx, cy] = centroid(ring);
+      }
       const base = this._height(cx, cy) - 1.2;
       const style = barrios.styleAt(cx, cy);
       const houseScale = !building.g && building.h <= 8;
-      const roof = building.g ? [0.94, 0.95, 0.92] : houseScale ? houseRoof(style, cx, cy, false) : ROOF[building.r % 4];
-      const wall = building.g ? [0.86, 0.88, 0.84] : houseScale ? houseWall(style, cx, cy) : WALL[building.r % 4];
-      this._prism(built, building.p, base, building.h + 1.2, roof, wall);
-      const rect = houseScale ? rectOf(building.p) : null;
+      const paint = hitos.edits.find((e) => e.paint && cx >= e.paint[0] && cx <= e.paint[2] && cy >= e.paint[1] && cy <= e.paint[3]);
+      const roof = paint ? paint.roof : building.g ? [0.86, 0.87, 0.85] : houseScale ? houseRoof(style, cx, cy, false) : ROOF[building.r % ROOF.length];
+      const wall = paint ? paint.wall : building.g ? [0.86, 0.88, 0.84] : houseScale ? houseWall(style, cx, cy) : WALL[building.r % WALL.length];
+      this._prism(built, ring, base, building.h + 1.2, roof, wall);
+      const rect = houseScale ? rectOf(ring) : null;
       if (rect) this._hip(built, rect.cx, rect.cy, rect.angle, rect.w, rect.d, base + building.h + 1.2, 0.2, style.kind === "pob" ? 0.18 : 0.27, roof);
     }
     const patios = [[0.74, 0.67, 0.52], [0.68, 0.7, 0.48], [0.78, 0.72, 0.58]];
@@ -735,6 +837,8 @@ export class IsoMap {
       this._box(built, house.c[0], house.c[1], house.a, house.w, house.d, groundY - 0.8, house.h + 0.8, roof, wall);
       this._hip(built, house.c[0], house.c[1], house.a, house.w, house.d, groundY + house.h, 0.45, style.kind === "pob" ? 0.18 : 0.27, roof);
     }
+    const carBucket = new Bucket();
+    this._streetFurniture(ground, carBucket, city, barrios);
     this._yards(ground, city, barrios);
     this._usos(ground, city);
     this._casco(ground, built, city);
@@ -755,21 +859,269 @@ export class IsoMap {
     this.buildings = built.mesh(windowMaterial(this.uni));
     this.buildings.castShadow = true;
     this.buildings.receiveShadow = true;
+    this.hitos = hitosBucket.mesh(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.cars = carBucket.mesh(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.cars.castShadow = true;
+    this.cars.receiveShadow = true;
+    this.hitos.castShadow = true;
+    this.hitos.receiveShadow = true;
     const trees = (city.trees || []).filter(([x, y]) => !pointInRing(x, y, PLAZA) && !pointInRing(x, y, PERSA) && !(this._noTrees || []).some((ring) => pointInRing(x, y, ring)));
-    this.trees = this._treeField(trees.concat(this._plazaTrees(), this._streetTrees || []));
-    this.scene.add(this.terrain, this.edge, this.ground, this.waterMesh, this.buildings);
+    const blocked = this._hitoNoTrees || [];
+    this.trees = this._treeField(trees.concat(this._plazaTrees(), this._streetTrees || []).filter(([x, y]) => !blocked.some((ring) => pointInRing(x, y, ring))));
+    this.scene.add(this.terrain, this.edge, this.ground, this.waterMesh, this.buildings, this.hitos, this.cars);
     if (this.trees) this.scene.add(this.trees);
   }
 
-  _soil(height, salt = 0) {
-    const hi = Math.min(1, Math.max(0, height / 80));
-    const low = salt > 0.2 ? [0.76, 0.66, 0.44] : [0.7, 0.58, 0.4];
-    const high = [0.58, 0.46, 0.34];
-    return [
-      low[0] * (1 - hi) + high[0] * hi,
-      low[1] * (1 - hi) + high[1] * hi,
-      low[2] * (1 - hi) + high[2] * hi,
-    ];
+  // Crosswalks and parked cars, as Talca does them (src/js/60-streets.js). Only in the built-up area: 100 m cells with
+  // at least four buildings or generated houses.
+  // Crosswalks: where a street of class 2-5 ends on another street that crosses it at more than ~37 degrees, zebra bars
+  // across its carriageway, 0.6 m wide every 1.2 m, in line with the sidewalks of the crossing street.
+  // Parked cars: along streets of class 3-6, on the carriageway against the curb, in slots of 6 m filled by a two-state
+  // chain (rows of 2-4 with gaps), more in the old barrios; none within 14 m of a junction, on the plaza, the persa or
+  // in front of a landmark; on carriageways under 7 m, one side only. Seeded by position, so the city stays the same.
+  _streetFurniture(ground, cars, city, barrios) {
+    const streets = city.streets || [];
+    const urban = new Map();
+    const mark = (x, y) => {
+      const key = `${Math.floor(x / 100)},${Math.floor(y / 100)}`;
+      urban.set(key, (urban.get(key) || 0) + 1);
+    };
+    for (const house of city.houses || []) mark(house.c[0], house.c[1]);
+    for (const building of city.buildings || []) mark(building.p[0][0], building.p[0][1]);
+    const isUrban = (x, y) => (urban.get(`${Math.floor(x / 100)},${Math.floor(y / 100)}`) || 0) >= 4;
+
+    // Segments by 50 m cell, to find what a street end touches.
+    const CELL = 50;
+    const segs = new Map();
+    streets.forEach((street, si) => {
+      for (let i = 0; i < street.p.length - 1; i += 1) {
+        const [ax, ay] = street.p[i];
+        const [bx, by] = street.p[i + 1];
+        for (let gx = Math.floor(Math.min(ax, bx) / CELL); gx <= Math.floor(Math.max(ax, bx) / CELL); gx += 1) {
+          for (let gy = Math.floor(Math.min(ay, by) / CELL); gy <= Math.floor(Math.max(ay, by) / CELL); gy += 1) {
+            const key = `${gx},${gy}`;
+            if (!segs.has(key)) segs.set(key, []);
+            segs.get(key).push(si, i);
+          }
+        }
+      }
+    });
+    const junctions = [];
+    const zebra = [0.9, 0.88, 0.82];
+    for (let si = 0; si < streets.length; si += 1) {
+      const street = streets[si];
+      const p = street.p;
+      if (p.length < 2) continue;
+      for (const end of [0, 1]) {
+        const [x, y] = end ? p[p.length - 1] : p[0];
+        const [nx, ny] = end ? p[p.length - 2] : p[1];
+        let tx = nx - x;
+        let ty = ny - y;
+        const tl = Math.hypot(tx, ty) || 1;
+        tx /= tl;
+        ty /= tl;
+        // The widest other street through this point, and its direction there.
+        let other = null;
+        let ox = 0;
+        let oy = 0;
+        const list = segs.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) || [];
+        for (let k = 0; k < list.length; k += 2) {
+          const oi = list[k];
+          if (oi === si) continue;
+          const [ax, ay] = streets[oi].p[list[k + 1]];
+          const [bx, by] = streets[oi].p[list[k + 1] + 1];
+          const dx = bx - ax;
+          const dy = by - ay;
+          const l2 = dx * dx + dy * dy || 1;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+          if (Math.hypot(ax + dx * t - x, ay + dy * t - y) > 1.5) continue;
+          const l = Math.sqrt(l2);
+          const sin = Math.abs((dx / l) * ty - (dy / l) * tx);
+          if (sin < 0.6) continue;
+          if (!other || (WIDTHS[streets[oi].k] || 5) > (WIDTHS[other.k] || 5)) {
+            other = streets[oi];
+            ox = dx / l;
+            oy = dy / l;
+          }
+        }
+        if (!other) continue;
+        junctions.push([x, y]);
+        if (street.k < 2 || street.k > 5 || other.k > 6 || !isUrban(x, y)) continue;
+        if (pointInRing(x, y, PLAZA) || pointInRing(x, y, PERSA)) continue;
+        const w = WIDTHS[street.k] || 5;
+        const wo = WIDTHS[other.k] || 5;
+        // Distance along the street to the zebra's centre: past the crossing street's carriageway and sidewalk.
+        const sin = Math.abs(ox * ty - oy * tx) || 1;
+        const along = (wo / 2 + 2.2) / sin + 1.6;
+        if (along + 2 > tl && p.length === 2) continue;
+        const zx = x + tx * along;
+        const zy = y + ty * along;
+        const half = w / 2 - 0.6;
+        for (let c = -half + 0.3; c <= half - 0.3 + 1e-6; c += 1.2) {
+          const bx = zx - ty * c;
+          const by = zy + tx * c;
+          this._roadQuad(ground, bx - tx * 1.4, by - ty * 1.4, bx + tx * 1.4, by + ty * 1.4, 0.6, zebra, 0.72);
+        }
+      }
+    }
+
+    // Junction points by 50 m cell, to keep cars off the corners.
+    const jgrid = new Map();
+    for (const [x, y] of junctions) {
+      const key = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+      if (!jgrid.has(key)) jgrid.set(key, []);
+      jgrid.get(key).push(x, y);
+    }
+    const nearJunction = (x, y, r) => {
+      const gx = Math.floor(x / CELL);
+      const gy = Math.floor(y / CELL);
+      for (let i = gx - 1; i <= gx + 1; i += 1) {
+        for (let j = gy - 1; j <= gy + 1; j += 1) {
+          const list = jgrid.get(`${i},${j}`);
+          if (!list) continue;
+          for (let k = 0; k < list.length; k += 2) if ((list[k] - x) ** 2 + (list[k + 1] - y) ** 2 < r * r) return true;
+        }
+      }
+      return false;
+    };
+    const CAR_COLS = [[[0.93, 0.93, 0.91], 30], [[0.72, 0.74, 0.76], 22], [[0.45, 0.47, 0.49], 18], [[0.13, 0.13, 0.14], 14], [[0.68, 0.13, 0.11], 8], [[0.16, 0.23, 0.43], 8]];
+    const glass = [0.23, 0.27, 0.32];
+    const pickColor = (r) => {
+      let x = r * 100;
+      for (const [color, weight] of CAR_COLS) {
+        x -= weight;
+        if (x < 0) return color;
+      }
+      return CAR_COLS[0][0];
+    };
+    const blocked = this._hitoNoTrees || [];
+    let count = 0;
+    for (const street of streets) {
+      if (street.k < 3 || street.k > 6) continue;
+      const w = WIDTHS[street.k] || 5;
+      const sides = w < 7 ? [1] : [1, -1];
+      const off = w / 2 - 1.15;
+      for (let i = 0; i < street.p.length - 1; i += 1) {
+        const [ax, ay] = street.p[i];
+        const [bx, by] = street.p[i + 1];
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 20) continue;
+        const tx = (bx - ax) / len;
+        const ty = (by - ay) / len;
+        const angle = Math.atan2(ty, tx);
+        for (const side of sides) {
+          let on = false;
+          for (let d = 8; d < len - 8; d += 6) {
+            const x = ax + tx * d - ty * off * side;
+            const y = ay + ty * d + tx * off * side;
+            const r = hash2(x, y, 21);
+            const style = barrios.styleAt(x, y);
+            const density = style.kind === "antiguo" ? 0.4 : style.kind === "villa" ? 0.28 : 0.2;
+            on = on ? r < 0.68 : r < density * 0.45;
+            if (!on) continue;
+            if (!isUrban(x, y) || nearJunction(x, y, 14) || !this._inRing(x, y)) continue;
+            if (pointInRing(x, y, PLAZA) || pointInRing(x, y, PERSA) || blocked.some((ring) => pointInRing(x, y, ring))) continue;
+            const base = this._height(x, y) + 0.66;
+            const color = pickColor(hash2(x, y, 22));
+            const van = hash2(x, y, 23) < 0.12;
+            const length = van ? 5 : 4.3;
+            this._box(cars, x, y, angle, length, 1.8, base, van ? 1.5 : 0.78, color, color);
+            if (!van) this._box(cars, x - tx * 0.25 * side, y - ty * 0.25 * side, angle, 2.3, 1.6, base + 0.78, 0.6, color, glass);
+            count += 1;
+          }
+        }
+      }
+    }
+    this.carCount = count;
+  }
+
+  // The ground of the commune painted on the terrain's nodes, as Talca does (25-terrain.js, 82-terrain-mesh.js,
+  // 26-cobertura.js): pale field on the plain; on real slopes above ~4 % (wildness, smoothed over 3×3 nodes), the
+  // scrub of the hills in two greens, drying to straw on the high ground; CONAF's forest, scrub, meadow and pits as
+  // weights on the same nodes. Before, the cover was draped as polygons over the relief: on the hills their few big
+  // triangles cut through the slopes in green shards. Painting the nodes follows the relief exactly.
+  _groundColors(cover) {
+    const { o, s, nx, ny, real } = this.elev;
+    const at = (i, j) => real[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
+    const slope = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j += 1) {
+      for (let i = 0; i < nx; i += 1) slope[j * nx + i] = Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2 * s);
+    }
+    const wild = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j += 1) {
+      for (let i = 0; i < nx; i += 1) {
+        let m = 0;
+        for (let dj = -1; dj <= 1; dj += 1) {
+          for (let di = -1; di <= 1; di += 1) m += slope[Math.min(ny - 1, Math.max(0, j + dj)) * nx + Math.min(nx - 1, Math.max(0, i + di))];
+        }
+        const t = Math.max(0, Math.min(1, (m / 9 - 0.04) / 0.07));
+        wild[j * nx + i] = t * t * (3 - 2 * t);
+      }
+    }
+    // CONAF classes on the nodes (scanline per node row): 1 forest, 2 scrub, 3 meadow, 4 pit.
+    const kind = new Uint8Array(nx * ny);
+    const code = { forest: 1, scrub: 2, meadow: 3, pit: 4 };
+    for (const item of cover || []) {
+      const c = code[item.k];
+      if (!c) continue;
+      const ring = item.p;
+      let y0 = Infinity;
+      let y1 = -Infinity;
+      for (const [, y] of ring) {
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+      }
+      for (let j = Math.max(0, Math.ceil((y0 - o[1]) / s)); j <= Math.min(ny - 1, Math.floor((y1 - o[1]) / s)); j += 1) {
+        const y = o[1] + j * s;
+        const xs = [];
+        for (let a = 0, b = ring.length - 1; a < ring.length; b = a, a += 1) {
+          if ((ring[a][1] > y) !== (ring[b][1] > y)) xs.push(ring[a][0] + ((y - ring[a][1]) * (ring[b][0] - ring[a][0])) / (ring[b][1] - ring[a][1]));
+        }
+        xs.sort((p, q) => p - q);
+        for (let m = 0; m + 1 < xs.length; m += 2) {
+          for (let i = Math.max(0, Math.ceil((xs[m] - o[0]) / s)); i <= Math.min(nx - 1, Math.floor((xs[m + 1] - o[0]) / s)); i += 1) kind[j * nx + i] = c;
+        }
+      }
+    }
+    const field = hexRgb("#BDB98A");
+    const scrub = [hexRgb("#8FA05E"), hexRgb("#7E9153")];
+    const forest = [hexRgb("#5F7A45"), hexRgb("#55703F")];
+    const dry = hexRgb("#A9A26C");
+    const meadow = hexRgb("#B7B884");
+    const pit = hexRgb("#CFC7B0");
+    const col = new Float32Array(nx * ny * 3);
+    for (let j = 0; j < ny; j += 1) {
+      for (let i = 0; i < nx; i += 1) {
+        const k = j * nx + i;
+        const x = o[0] + i * s;
+        const y = o[1] + j * s;
+        const n = 0.5 + 0.5 * Math.sin(x * 0.013 + y * 0.021) * Math.cos(x * 0.007 - y * 0.011);
+        const flat = kind[k] === 3 ? meadow : kind[k] === 4 ? pit : field;
+        const hi = Math.max(0, Math.min(1, (real[k] - 120) / 380)) * 0.6;
+        const green = kind[k] === 1 ? forest[n > 0.5 ? 0 : 1] : scrub[n > 0.5 ? 0 : 1];
+        const wildTone = [0, 1, 2].map((c) => green[c] * (1 - hi) + dry[c] * hi);
+        let w = wild[k];
+        if (kind[k] === 1) w = Math.max(w, 0.95);
+        else if (kind[k] === 2) w = Math.max(w, 0.8);
+        else if (kind[k] === 4) w = Math.min(w, 0.2);
+        const f = 0.94 + 0.12 * n;
+        for (let c = 0; c < 3; c += 1) col[k * 3 + c] = (flat[c] * (1 - w) + wildTone[c] * w) * f;
+      }
+    }
+    this.elev.col = col;
+  }
+
+  _groundColor(x, y) {
+    const { o, s, nx, ny, col } = this.elev;
+    const u = Math.max(0, Math.min(nx - 1.0001, (x - o[0]) / s));
+    const v = Math.max(0, Math.min(ny - 1.0001, (y - o[1]) / s));
+    const i = Math.floor(u);
+    const j = Math.floor(v);
+    const tu = u - i;
+    const tv = v - j;
+    const k = (j * nx + i) * 3;
+    const k2 = k + nx * 3;
+    return [0, 1, 2].map((c) => (col[k + c] * (1 - tu) + col[k + 3 + c] * tu) * (1 - tv) + (col[k2 + c] * (1 - tu) + col[k2 + 3 + c] * tu) * tv);
   }
 
   _terrainMesh(ring, rim) {
@@ -809,15 +1161,12 @@ export class IsoMap {
     for (let j = 0; j < ny; j += 1) {
       for (let i = 0; i < nx; i += 1) {
         const k = (j * nx + i) * 3;
-        const height = z[j * nx + i];
-        const salt = Math.sin(i * 0.37 + j * 0.21) * Math.cos(i * 0.11 - j * 0.17);
-        const tone = this._soil(height, salt);
         pos[k] = o[0] + i * s;
-        pos[k + 1] = height;
+        pos[k + 1] = z[j * nx + i];
         pos[k + 2] = -(o[1] + j * s);
-        col[k] = tone[0];
-        col[k + 1] = tone[1];
-        col[k + 2] = tone[2];
+        col[k] = this.elev.col[k];
+        col[k + 1] = this.elev.col[k + 1];
+        col[k + 2] = this.elev.col[k + 2];
       }
     }
     const idx = [];
@@ -843,7 +1192,7 @@ export class IsoMap {
                 [x0 + (u + 1) * step, y0 + (v + 1) * step],
                 [x0 + u * step, y0 + (v + 1) * step],
               ].map(([x, y]) => [x, this._height(x, y), -y]);
-              const tone = this._soil(this._height(cx, cy));
+              const tone = this._groundColor(cx, cy);
               rim.up(quad[0], quad[1], quad[2], tone);
               rim.up(quad[0], quad[2], quad[3], tone);
             }
@@ -917,7 +1266,7 @@ export class IsoMap {
         const len = Math.hypot(dx, dy) || 1;
         const ix = (-dy / len) * 36;
         const iy = (dx / len) * 36;
-        const cap = this._soil((ha + hb) / 2);
+        const cap = this._groundColor((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
         const c0 = [a[0], ha + 0.25, -a[1]];
         const c1 = [b[0], hb + 0.25, -b[1]];
         const c2 = [b[0] + ix, this._height(b[0] + ix, b[1] + iy) + 0.25, -(b[1] + iy)];
@@ -1115,7 +1464,7 @@ export class IsoMap {
     const seat = [0.73, 0.71, 0.66];
     const seatWall = [0.6, 0.58, 0.54];
     const stage = [0.8, 0.76, 0.69];
-    this._drape(bucket, PLAZA, lawn, 0.4);
+    this._drapeFine(bucket, PLAZA, lawn, 0.4);
     this._annulus(bucket, PLAZA_WALK[0], PLAZA_WALK[1], 23.4, 27.2, 0.48, walk, 36);
     this._annulus(bucket, PLAZA_WALK[0], PLAZA_WALK[1], 12.2, 15.2, 0.48, walk, 28);
     this._disc(bucket, PLAZA_WALK[0], PLAZA_WALK[1], 12.2, 0.44, lawn2, 24);
@@ -1508,9 +1857,11 @@ export class IsoMap {
       else grid.set(key, [item]);
       items.push(item);
     };
+    const gone = (this._hitoEdits || []).filter((e) => e.remove);
     for (const building of city.buildings || []) {
       if (building.g) continue;
       const [cx, cy] = centroid(building.p);
+      if (gone.some((e) => cx >= e.rect[0] && cx <= e.rect[2] && cy >= e.rect[1] && cy <= e.rect[3])) continue;
       add(building.p, cx, cy);
     }
     for (const house of city.houses || []) {
@@ -1768,6 +2119,7 @@ export class IsoMap {
     cam.far = DIST + half - zlo * Math.sin(EL) + 200;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
+    if (this._outlineBox && Math.round(this._outlineWidth() * 2) !== this._outlineKey) this._buildOutline();
     const ppm = this.H / h;
     this.uni.uWin.value = Math.max(0, Math.min(1, (ppm - 1.2) / 1.6));
     if (shadow) this._fitShadow();
@@ -1860,48 +2212,170 @@ export class IsoMap {
   _drawOverlay() {
     const ctx = this.octx;
     ctx.clearRect(0, 0, this.W, this.H);
-    if (this.labels && this.cam.zoom > 2.4) this._drawLabels(ctx);
-    this._drawPins(ctx);
+    // Everything drawn reserves its screen box; later items that would overlap are skipped (Talca 90-overlay.js).
+    const rects = [];
+    const hit = (r) => rects.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+    this._drawPins(ctx, rects, hit);
+    if (this.labels && this.cam.zoom > 2.4) this._drawLabels(ctx, rects, hit);
   }
 
-  _drawLabels(ctx) {
-    ctx.font = "12px Outfit, sans-serif";
-    ctx.fillStyle = this.night ? "#d5dbe3" : "#3d4650";
+  // A label every ~650 m of each named street, on the middle of a segment of 30 m or more, with its direction.
+  _streetLabels() {
+    if (this._streetLabelCache) return this._streetLabelCache;
+    const byName = new Map();
+    for (const street of this.city.streets || []) {
+      if (!street.n || street.k > 6) continue;
+      if (!byName.has(street.n)) byName.set(street.n, []);
+      byName.get(street.n).push(street);
+    }
+    const out = [];
+    for (const [name, list] of byName) {
+      const every = list[0].k <= 1 ? 1100 : 650;
+      let acc = 0;
+      for (const street of list) {
+        for (let i = 0; i < street.p.length - 1; i += 1) {
+          const [ax, ay] = street.p[i];
+          const [bx, by] = street.p[i + 1];
+          const len = Math.hypot(bx - ax, by - ay);
+          if (len < 30 || (acc > 0 && acc < every)) {
+            acc += len;
+            continue;
+          }
+          out.push({ t: name, x: (ax + bx) / 2, y: (ay + by) / 2, dx: bx - ax, dy: by - ay, k: street.k });
+          acc = 1;
+        }
+      }
+    }
+    out.sort((a, b) => a.k - b.k);
+    this._streetLabelCache = out;
+    return out;
+  }
+
+  _drawLabels(ctx, rects, hit) {
+    ctx.font = "500 12px Outfit, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const taken = [];
-    for (const street of this.city.streets || []) {
-      if (!street.n || street.k > 4) continue;
-      const mid = street.p[Math.floor(street.p.length / 2)];
-      const point = this._project(mid[0], mid[1], 1);
-      if (!point.ok) continue;
-      if (taken.some(([x, y]) => Math.hypot(x - point.sx, y - point.sy) < 72)) continue;
-      taken.push([point.sx, point.sy]);
-      ctx.fillText(street.n, point.sx, point.sy);
-      if (taken.length > 40) break;
+    ctx.lineJoin = "round";
+    const ink = this.night ? "#dfe5ec" : "#2e3640";
+    const halo = this.night ? "rgba(16, 24, 32, 0.85)" : "rgba(246, 242, 234, 0.88)";
+    let drawn = 0;
+    const small = this.cam.zoom >= 6;
+    for (const label of this._streetLabels()) {
+      if (label.k >= 5 && !small) continue;
+      const a = this._project(label.x, label.y, 0.6);
+      if (!a.ok || a.sx < 0 || a.sy < 0 || a.sx > this.W || a.sy > this.H) continue;
+      const b = this._project(label.x + label.dx, label.y + label.dy, 0.6);
+      let ang = Math.atan2(b.sy - a.sy, b.sx - a.sx);
+      if (ang > Math.PI / 2) ang -= Math.PI;
+      if (ang < -Math.PI / 2) ang += Math.PI;
+      const w = ctx.measureText(label.t).width + 6;
+      const h = 15;
+      const c = Math.abs(Math.cos(ang));
+      const sn = Math.abs(Math.sin(ang));
+      const bw = w * c + h * sn;
+      const bh = w * sn + h * c;
+      const r = [a.sx - bw / 2, a.sy - bh / 2, a.sx + bw / 2, a.sy + bh / 2];
+      if (hit(r)) continue;
+      rects.push(r);
+      ctx.save();
+      ctx.translate(a.sx, a.sy);
+      ctx.rotate(ang);
+      ctx.strokeStyle = halo;
+      ctx.lineWidth = 3.5;
+      ctx.strokeText(label.t, 0, 0);
+      ctx.fillStyle = ink;
+      ctx.fillText(label.t, 0, 0);
+      ctx.restore();
+      drawn += 1;
+      if (drawn > 90) break;
     }
   }
 
-  _drawPins(ctx) {
-    for (const place of this.places) {
-      if (!this.visible.has(place.layer)) continue;
+  _drawPins(ctx, rects, hit) {
+    const zoom = this.cam.zoom;
+    const list = this.places
+      .filter((place) => this.visible.has(place.layer) || place.id === this.selected)
+      .sort((a, b) => (b.id === this.selected) - (a.id === this.selected) || (PIN_RANK[a.layer] ?? 2) - (PIN_RANK[b.layer] ?? 2));
+    this._pinHits = [];
+    const drawn = [];
+    for (const place of list) {
       const point = this._project(place.x, place.y, 4);
       if (!point.ok) continue;
       const on = place.id === this.selected;
-      const sy = point.sy - 12;
+      const rank = PIN_RANK[place.layer] ?? 2;
+      const small = rank >= 3 && !on;
+      const radius = on ? 11 : small ? 7 : 9;
+      const stem = small ? 9 : 13;
+      const cx = point.sx;
+      const cy = point.sy - stem - radius;
+      const coin = [cx - radius, cy - radius, cx + radius, cy + radius];
+      if (!on && rank >= 1 && hit(coin)) continue;
+      rects.push(coin);
+      const item = { place, cx, cy, radius, stem, on, sx: point.sx, sy: point.sy, label: null };
+      const wantLabel = on || zoom >= LABEL_ZOOM[rank];
+      if (wantLabel) {
+        ctx.font = "640 12.5px Outfit, sans-serif";
+        const lw = Math.min(260, ctx.measureText(place.name).width + 14);
+        const lr = [cx + radius + 4, cy - 10, cx + radius + 4 + lw, cy + 10];
+        if (on || !hit(lr)) {
+          rects.push(lr);
+          item.label = lr;
+        }
+      }
+      drawn.push(item);
+      this._pinHits.push(item);
+    }
+    // Paint the lowest-priority ones first, so the selected pin and its label stay on top.
+    for (let i = drawn.length - 1; i >= 0; i -= 1) {
+      const { place, cx, cy, radius, stem, on, sx, sy, label } = drawn[i];
+      const color = PIN_COLORS[place.layer] || "#2F6F62";
       ctx.beginPath();
-      ctx.moveTo(point.sx, point.sy);
-      ctx.lineTo(point.sx, sy);
-      ctx.strokeStyle = "#1b2430";
-      ctx.lineWidth = 1.5;
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx, sy - stem);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.32)";
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
       ctx.beginPath();
-      ctx.arc(point.sx, sy, on ? 8 : 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = PIN_COLORS[place.layer] || "#e07a5f";
+      ctx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
+      ctx.fillStyle = on ? "#fffaf3" : "#f7f8f4";
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = on ? "#fffaf3" : "#1b2430";
-      ctx.stroke();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.32, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.fill();
+      if (!label) continue;
+      const [x0, y0, x1, y1] = label;
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.18)";
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1;
+      ctx.fillStyle = this.night ? "rgba(27, 36, 48, 0.92)" : "rgba(247, 244, 238, 0.94)";
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 3) : ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      ctx.fill();
+      ctx.restore();
+      if (on) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.font = "640 12.5px Outfit, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = this.night ? "#eef1f4" : "#1f2a44";
+      let text = place.name;
+      while (text.length > 4 && ctx.measureText(text).width > x1 - x0 - 14) text = text.slice(0, -2);
+      if (text !== place.name) text = `${text.trimEnd()}…`;
+      ctx.fillText(text, x0 + 7, (y0 + y1) / 2 + 0.5);
     }
   }
 
@@ -1974,13 +2448,16 @@ export class IsoMap {
 
   _pick(sx, sy) {
     let best = null;
-    let bestDist = 18;
-    for (const place of this.places) {
-      if (!this.visible.has(place.layer)) continue;
-      const point = this._project(place.x, place.y, 4);
-      const dist = Math.hypot(point.sx - sx, point.sy - 12 - sy);
+    let bestDist = 16;
+    for (const item of this._pinHits || []) {
+      const label = item.label;
+      if (label && sx >= label[0] && sx <= label[2] && sy >= label[1] && sy <= label[3]) {
+        best = item.place;
+        break;
+      }
+      const dist = Math.hypot(item.cx - sx, item.cy - sy) - item.radius;
       if (dist < bestDist) {
-        best = place;
+        best = item.place;
         bestDist = dist;
       }
     }
