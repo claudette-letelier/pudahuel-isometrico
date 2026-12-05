@@ -1,4 +1,4 @@
-import { buildHitos } from "./hitos.js?v=54";
+import { buildHitos } from "./hitos.js?v=56";
 const EL = Math.PI / 6;
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -809,6 +809,7 @@ export class IsoMap {
       hitos.edits.some((e) => e.remove && (e.ring ? pointInRing(x, y, e.ring) : x >= e.rect[0] && x <= e.rect[2] && y >= e.rect[1] && y <= e.rect[3]));
     this._hitoNoTrees = hitos.noTrees;
     this._hitoTrees = hitos.trees || [];
+    this._hitoClear = hitos.edits.filter((e) => e.clearTrees).map((e) => e.clearTrees);
     for (const building of city.buildings || []) {
       let ring = building.p;
       let [cx, cy] = centroid(ring);
@@ -872,7 +873,10 @@ export class IsoMap {
     this.hitos.receiveShadow = true;
     const trees = (city.trees || []).filter(([x, y]) => !pointInRing(x, y, PLAZA) && !pointInRing(x, y, PERSA) && !(this._noTrees || []).some((ring) => pointInRing(x, y, ring)));
     const blocked = this._hitoNoTrees || [];
-    this.trees = this._treeField(trees.concat(this._plazaTrees(), this._streetTrees || [], this._hitoTrees || []).filter(([x, y]) => !blocked.some((ring) => pointInRing(x, y, ring))));
+    // clearTrees rings drop the generic trees (data and street rows) but keep the hand-placed ones of the hitos.
+    const cleared = this._hitoClear || [];
+    const generic = trees.concat(this._plazaTrees(), this._streetTrees || []).filter(([x, y]) => !cleared.some((ring) => pointInRing(x, y, ring)));
+    this.trees = this._treeField(generic.concat(this._hitoTrees || []).filter(([x, y]) => !blocked.some((ring) => pointInRing(x, y, ring))));
     this.scene.add(this.terrain, this.edge, this.ground, this.waterMesh, this.buildings, this.hitos, this.cars);
     if (this.trees) this.scene.add(this.trees);
   }

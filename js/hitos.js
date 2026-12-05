@@ -654,6 +654,240 @@ export function buildHitos(ctx) {
     edits.push({ ring: blockEast, remove: true });
   }
 
+  // ---- Pudahuel Sur: Av. La Estrella con Av. La Laguna Sur -----------------------------------------------------------
+  // Source: the author's description (the Colegio Padre Hurtado, three storeys or more, yellow with red columns; a grass
+  // plaza beside it; the Parroquia Santa María del Sur, yellow with a tall tower and a cross, in a garden; the Laguna
+  // Sur strip mall, one storey with a butcher, a pharmacy, a hairdresser…, parking and a fence all round; the Octava
+  // Compañía de Bomberos, red with a black gate; the old Ekono, now a black two-storey Smart Fit entered from Laguna
+  // Sur and shared with a bakery; the plaza across La Estrella, with trees, paths, a playground and exercise machines;
+  // two synthetic-grass pitches to the east), OSM (church, mall, fire station, Ekono and pitch outlines) and the Esri
+  // satellite image (z18). Measured: every footprint, the green plaza and its inner lawn, the plaza's extent and the
+  // trees, against the grid marks (±2 m). Guessed: all heights, wall colours, windows, the shop fronts, which school
+  // pavilions are the school's, the church's tower position (a white square at the east end of the nave) and the
+  // layout of the plaza's lawns, playground and machines.
+  function estrellaLagunaSur() {
+    const CAR = [[0.93, 0.93, 0.91], [0.72, 0.74, 0.76], [0.45, 0.47, 0.49], [0.13, 0.13, 0.14], [0.68, 0.13, 0.11], [0.16, 0.23, 0.43]];
+    const paved = [0.74, 0.72, 0.67];
+    const asphalt = [0.42, 0.41, 0.39];
+    const dirt = [0.78, 0.7, 0.55];
+    const grass = [0.42, 0.6, 0.3];
+    const grass2 = [0.52, 0.68, 0.36];
+    const yellow = [0.95, 0.8, 0.3];
+    const yellow2 = [0.86, 0.7, 0.22];
+    const red = [0.72, 0.17, 0.15];
+    const roofLight = [0.8, 0.8, 0.78];
+    const jitter = (x, y) => Math.sin(x * 12.9898 + y * 78.233) * 1.6;
+    const pyramid = (f, u0, v0, u1, v1, h, apex, color) => {
+      const top = f.P((u0 + u1) / 2, (v0 + v1) / 2, apex);
+      const c = [f.P(u0, v0, h), f.P(u1, v0, h), f.P(u1, v1, h), f.P(u0, v1, h)];
+      const out = [f.dir("v", -1), f.dir("u", 1), f.dir("v", 1), f.dir("u", -1)];
+      for (let k = 0; k < 4; k += 1) {
+        const n = out[k];
+        quad(S, c[k], c[(k + 1) % 4], top, top, color, [n[0], 0.6, n[2]]);
+      }
+    };
+
+    // Colegio Padre Hurtado de Pudahuel: long pavilions of three yellow storeys with red columns on their faces, a
+    // gym with a grey roof and a two-storey ring around a small yard, on a paved ground with a row of trees to the east.
+    const school = [[-197, -2426], [-141, -2428], [-148, -2517], [-205, -2517]];
+    drape(school, paved, 0.38);
+    const bar = (x0, y0, x1, y1, h, faces) => {
+      const f = frame((x0 + x1) / 2, (y0 + y1) / 2, -3);
+      const w = (x1 - x0) / 2;
+      const d = (y1 - y0) / 2;
+      f.box(-w, -d, w, d, 0, h, yellow, roofLight);
+      f.box(-w - 0.3, -d - 0.3, w + 0.3, d + 0.3, h - 0.6, h, red, null, 0);
+      const floors = [[1.0, 2.4], [4.3, 5.7], [7.6, 9.0]].filter(([, top]) => top < h - 0.6);
+      const side = (axis, k, sign, a0, a1) => {
+        windows(f, axis, k, sign, a0, a1, floors, { pitch: 3.4, w: 1.8, sill: K.white });
+        for (let a = a0; a <= a1 + 0.01; a += (a1 - a0) / Math.max(1, Math.round((a1 - a0) / 6.8))) {
+          f.face(axis, k, sign, Math.max(a0, a - 0.35), Math.min(a1, a + 0.35), -1, h - 0.6, red, 0.12);
+        }
+      };
+      if (faces.includes("N")) side("v", d, 1, -w, w);
+      if (faces.includes("S")) side("v", -d, -1, -w, w);
+      if (faces.includes("E")) side("u", w, 1, -d, d);
+      if (faces.includes("W")) side("u", -w, -1, -d, d);
+      noTrees.push(worldRing(f, -w - 1, -d - 1, w + 1, d + 1));
+      return f;
+    };
+    bar(-188.5, -2438.6, -149, -2428.2, 10.2, "NS");
+    bar(-191.7, -2455.7, -152.6, -2440.2, 10.2, "SE");
+    bar(-200, -2497, -159, -2486.5, 10.2, "NE");
+    bar(-202, -2514, -160, -2499, 10.2, "SE");
+    bar(-158.4, -2492, -148.6, -2460, 7, "EW");
+    bar(-165.5, -2465, -158.4, -2460, 7, "N");
+    bar(-165.5, -2492, -158.4, -2478, 7, "S");
+    const gym = frame(-175.3, -2471.6, -3);
+    gym.box(-10, -14, 10, 14, 0, 8.5, yellow, [0.62, 0.63, 0.63]);
+    gym.box(-10.3, -14.3, 10.3, 14.3, 7.9, 8.5, red, null, 0);
+    for (let v = -12; v <= 10; v += 4.4) gym.face("u", 10, 1, v, v + 2.2, 4.6, 6.8, K.glass, 0.06);
+    noTrees.push(worldRing(gym, -11, -15, 11, 15));
+    for (let y = -2448; y >= -2510; y -= 6.2) trees.push([-145 + (y + 2448) * 0.08 + jitter(y, 4) * 0.4, y, 3]);
+
+    // The grass plaza east of the school (bright lawn on a border, a lighter lawn sunk in its middle, a grove at the
+    // south end) and the white one-storey building along its south-east side.
+    const lawnRing = [[-127.9, -2439.4], [-95.1, -2448.5], [-95.5, -2491.5], [-118.5, -2491], [-120.6, -2526], [-149.4, -2520.2]];
+    drape(lawnRing, grass, 0.42);
+    drape([[-131, -2453.2], [-108.9, -2458.6], [-110.5, -2492.6], [-139.6, -2486.4]], grass2, 0.45);
+    const fwh = frame(-114.2, -2509, -8);
+    fwh.box(-5.8, -17.5, 5.8, 17.5, 0, 4.0, K.white, roofLight);
+    windows(fwh, "u", -5.8, -1, -17.5, 17.5, [[1.0, 2.3]], { pitch: 3.6, w: 1.8, glass: K.glass });
+    noTrees.push(worldRing(fwh, -6.5, -18.5, 6.5, 18.5));
+    for (let x = -140; x <= -122; x += 5.5) {
+      for (let y = -2496; y >= -2514; y -= 5.5) trees.push([x + jitter(x, y), y + jitter(y, x), 3]);
+    }
+
+    // Parroquia Santa María del Sur: a yellow nave under a red gable roof, the tall tower with a cross at its east end
+    // facing La Estrella, all in a garden with a paved walk to the door.
+    const fc = frame(-89.9, -2520.8, -11.7);
+    drape(worldRing(fc, -19, -14, 25, 14), [0.47, 0.63, 0.33], 0.42);
+    drape(worldRing(fc, 19.5, -1.6, 26, 1.6), K.paving, 0.46);
+    gable(fc, -15, -8.5, 15, 8.5, 7.5, 4.2, yellow, [0.74, 0.28, 0.2], [0.6, 0.22, 0.17], "u", 0.5);
+    for (const sign of [-1, 1]) {
+      for (let u = -13; u <= 11; u += 4.8) {
+        fc.face("v", 8.5 * sign, sign, u, u + 1.4, 2.0, 5.8, K.glass, 0.06);
+        fc.face("v", 8.5 * sign, sign, u - 0.2, u + 1.6, 1.7, 2.0, K.white, 0.09);
+      }
+    }
+    fc.face("u", -15, -1, -2, 2, 2.5, 6.5, K.glass2, 0.06); // apse window
+    fc.box(15, -2.4, 19.6, 2.4, 0, 19, yellow, yellow2);
+    fc.box(14.8, -2.6, 19.8, 2.6, 18.4, 19, K.white, null, 0);
+    for (const [axis, k, sign] of [["u", 19.6, 1], ["v", 2.4, 1], ["v", -2.4, -1]]) {
+      fc.face(axis, k, sign, -1, 1, 14.5, 17.2, K.glass, 0.06); // belfry openings
+      fc.face(axis, k, sign, -0.9, 0.9, 6.5, 9.5, K.glass2, 0.06);
+    }
+    fc.face("u", 19.6, 1, -1.3, 1.3, 0, 3.6, K.woodDark, 0.06); // door under the tower
+    fc.face("u", 19.6, 1, -1.1, 1.1, 0, 3.4, K.wood, 0.09);
+    pyramid(fc, 15, -2.4, 19.6, 2.4, 19, 23, [0.74, 0.28, 0.2]);
+    const cross = [0.95, 0.95, 0.93];
+    fc.box(17.05, -0.25, 17.55, 0.25, 22.6, 26.6, cross, cross, 0);
+    fc.box(17.05, -1.3, 17.55, 1.3, 24.9, 25.4, cross, cross, 0);
+    fence([fc.xy(-19, -14), fc.xy(25, -14), fc.xy(25, 14)], 1.6, K.iron, { gap: 3, gates: [fc.xy(25, 0)], gateHalf: 2.2 });
+    noTrees.push(worldRing(fc, -16, -9.5, 21, 9.5));
+    for (const [u, v] of [[-17, 11], [-17, -11], [22, 10], [22, -10], [9, -12], [-6, -12], [0, 12]]) {
+      const [x, y] = fc.xy(u, v);
+      trees.push([x, y, 3]);
+    }
+
+    // Laguna Sur: a one-storey strip of shops under a canopy, facing its parking on Av. La Laguna Sur, all fenced.
+    const fm = frame(-9.4, -2536.3, -11.2);
+    drape(worldRing(fm, -26, -18, 26, 8.6), asphalt, 0.4);
+    fm.box(-24.5, -5.5, 24.5, 8.4, 0, 4.2, [0.9, 0.87, 0.8], roofLight);
+    fm.box(-24.8, -8, 24.8, -5.5, 3.0, 3.25, K.white, K.whiteShade, 0); // canopy
+    for (let k = 0; k < 4; k += 1) fm.box(-23.5 + k * 15.6 - 0.15, -7.8, -23.5 + k * 15.6 + 0.15, -7.5, 0, 3.0, K.grayDark, K.grayDark, 0.4);
+    const shops = [[0.74, 0.16, 0.14], [0.2, 0.55, 0.3], [0.5, 0.3, 0.6], [0.16, 0.4, 0.7], [0.88, 0.55, 0.15], [0.74, 0.16, 0.14], [0.3, 0.6, 0.6]];
+    const sw = 49 / shops.length;
+    shops.forEach((color, k) => {
+      const u0 = -24.5 + k * sw;
+      fm.face("v", -5.5, -1, u0 + 0.4, u0 + sw - 0.4, 0.2, 2.7, K.glass2, 0.06);
+      fm.face("v", -5.5, -1, u0 + sw / 2 - 0.6, u0 + sw / 2 + 0.6, 0, 2.5, K.glass, 0.09);
+      fm.face("v", -8, -1, u0 + 0.3, u0 + sw - 0.3, 3.25, 4.1, color, 0.06); // sign on the canopy
+    });
+    for (let k = 0; k < 8; k += 1) {
+      const [x, y] = fm.xy(-21 + k * 5.6, -11.5);
+      if (k !== 4) car(x, y, -11.2 + 90, CAR[(k * 5 + 1) % CAR.length]);
+    }
+    for (let k = 0; k < 9; k += 1) drape(worldRing(fm, -22.6 + k * 5.6, -14.2, -22.3 + k * 5.6, -8.8), K.white, 0.44);
+    fence([fm.xy(-26, 8.6), fm.xy(-26, -18), fm.xy(26, -18), fm.xy(26, 8.6)], 2.0, [0.2, 0.3, 0.24], { gap: 2.8, gates: [fm.xy(-12, -18), fm.xy(12, -18)], gateHalf: 3 });
+    noTrees.push(worldRing(fm, -26.5, -18.5, 26.5, 9));
+    // The fenced dirt lot between the mall and the fire station.
+    drape(worldRing(fm, 26.5, -18, 47, 6), dirt, 0.4);
+
+    // Octava Compañía de Bomberos: a red two-storey hall with two black gates on Laguna Sur, a lower red block behind.
+    const fb = frame(54.25, -2551.95, -13.85);
+    fb.box(-7.3, -12.6, 7.3, 2.5, 0, 8, red, [0.6, 0.62, 0.63]);
+    fb.box(-7.3, 2.5, 7.3, 12.6, 0, 4.6, red, [0.68, 0.69, 0.69]);
+    fb.box(-7.5, -12.8, 7.5, 2.7, 7.4, 8, K.white, null, 0);
+    for (const [u0, u1] of [[-6.4, -0.8], [0.8, 6.4]]) {
+      fb.face("v", -12.6, -1, u0 - 0.25, u1 + 0.25, 0, 5.05, K.white, 0.06);
+      fb.face("v", -12.6, -1, u0, u1, 0, 4.8, [0.1, 0.1, 0.11], 0.09); // black gates
+      for (let h = 0.9; h < 4.6; h += 0.9) fb.face("v", -12.6, -1, u0, u1, h, h + 0.12, [0.22, 0.22, 0.23], 0.12);
+    }
+    windows(fb, "v", -12.6, -1, -7.3, 7.3, [[5.6, 6.9]], { pitch: 3.0, w: 1.6 });
+    windows(fb, "u", -7.3, -1, -12.6, 2.5, [[5.6, 6.9]], { pitch: 3.0, w: 1.6 });
+    drape(worldRing(fb, -7.3, -17, 7.3, -12.6), K.concrete, 0.46);
+    noTrees.push(worldRing(fb, -8, -17.5, 8, 13.5));
+
+    // The old Ekono: a black two-storey Smart Fit glazed towards Laguna Sur, the bakery at its east end.
+    const fs = frame(-19.7, -2594.9, -10.9);
+    const black = [0.13, 0.13, 0.14];
+    fs.box(-17.7, -9.9, 17.7, 9.9, 0, 8, black, [0.3, 0.31, 0.32]);
+    fs.face("v", 9.9, 1, -16.5, 10, 0.3, 3.2, K.glass2, 0.06);
+    fs.face("v", 9.9, 1, -16.5, 10, 4.4, 6.8, K.glass, 0.06);
+    for (let u = -16.5; u <= 10; u += 2.9) fs.face("v", 9.9, 1, u - 0.15, u + 0.15, 0.3, 6.8, black, 0.09);
+    fs.face("v", 9.9, 1, -17.7, 17.7, 7.1, 7.7, [0.98, 0.8, 0.1], 0.09); // yellow band
+    fs.face("v", 9.9, 1, -6, 2, 7.0, 7.95, [0.98, 0.8, 0.1], 0.12);
+    fs.face("v", 9.9, 1, -2.2, 0.8, 0, 2.8, [0.98, 0.8, 0.1], 0.09); // entrance
+    fs.face("v", 9.9, 1, 11, 17, 0.3, 2.8, K.glass2, 0.06); // bakery
+    fs.face("v", 9.9, 1, 11, 17, 3.2, 4.2, [0.9, 0.82, 0.62], 0.06);
+    fs.box(10.6, 9.9, 17.4, 11.6, 2.9, 3.15, [0.62, 0.36, 0.22], [0.62, 0.36, 0.22], 0); // awning
+    drape(worldRing(fs, -17.7, 9.9, 17.7, 12.5), K.concrete, 0.46);
+    noTrees.push(worldRing(fs, -18.5, -10.5, 18.5, 13));
+
+    // The plaza across La Estrella: dirt paths between lawns, trees, a playground on rubber floor and exercise machines.
+    const fp = frame(33.75, -2446, -12.6);
+    drape(worldRing(fp, -52.5, -14.6, 52.5, 14.6), dirt, 0.42);
+    const lawns = [[-50, -27], [-23, -9], [-5, 23], [27, 50]];
+    for (const [u0, u1] of lawns) {
+      drape(worldRing(fp, u0, -12.5, u1, -2), grass, 0.45);
+      if (u0 !== -23) drape(worldRing(fp, u0, 2, u1, 12.5), grass, 0.45);
+    }
+    drape(worldRing(fp, -22, 2.5, -10, 12.5), [0.75, 0.42, 0.33], 0.45); // playground floor
+    const pc = [[0.93, 0.7, 0.14], [0.36, 0.62, 0.3], [0.8, 0.24, 0.2], [0.2, 0.45, 0.75]];
+    fp.box(-20, 5, -16.5, 8.5, 0, 2.4, pc[3], pc[2]);
+    fp.box(-16.5, 6.2, -13, 7.3, 0.9, 1.2, pc[0], pc[0], 0);
+    fp.box(-13, 4, -12, 10, 0, 2.2, pc[1], pc[1]);
+    for (let k = 0; k < 4; k += 1) {
+      const u = 30 + k * 4.5;
+      fp.box(u, -0.5, u + 0.3, 0.5, 0, 1.6, [0.2, 0.42, 0.62], [0.2, 0.42, 0.62], 0.4);
+      fp.box(u - 0.6, -0.15, u + 0.9, 0.15, 1.3, 1.5, [0.95, 0.75, 0.15], [0.95, 0.75, 0.15], 0);
+    }
+    edits.push({ clearTrees: worldRing(fp, -53, -15, 53, 15) });
+    noTrees.push(worldRing(fp, -22.5, 2, -9.5, 13), worldRing(fp, 29, -1.2, 44, 1.2));
+    for (const [u, v] of [[-44, 9], [-36, -6], [-31, 6], [-44, -9], [-25, -8], [-18, -11], [-6, 11], [-3, -6], [4, 8], [9, -10],
+      [14, 4], [19, -4], [24, 11], [32, -11], [38, 7], [44, -5], [48, 10], [-12, -4]]) {
+      const [x, y] = fp.xy(u, v);
+      trees.push([x, y, 3]);
+    }
+
+    // The two synthetic-grass pitches to the east, behind a tall fence, with floodlights.
+    const pitch = (cx, cy, hu, hv) => {
+      const f = frame(cx, cy, -12.5);
+      drape(worldRing(f, -hu, -hv, hu, hv), [0.3, 0.56, 0.3], 0.44);
+      const L = 0.5;
+      const t = 0.3;
+      for (const [u0, v0, u1, v1] of [[-hu + 1, -hv + 1, hu - 1, -hv + 1 + t], [-hu + 1, hv - 1 - t, hu - 1, hv - 1],
+        [-hu + 1, -hv + 1, -hu + 1 + t, hv - 1], [hu - 1 - t, -hv + 1, hu - 1, hv - 1], [-t / 2, -hv + 1, t / 2, hv - 1]]) {
+        drape(worldRing(f, u0, v0, u1, v1), K.white, L);
+      }
+      for (const s of [-1, 1]) {
+        const u = s * (hu - 1.2);
+        f.box(u - 0.08, -1.6, u + 0.08, -1.45, 0, 2, K.white, K.white, 0.3);
+        f.box(u - 0.08, 1.45, u + 0.08, 1.6, 0, 2, K.white, K.white, 0.3);
+        f.box(u - 0.08, -1.6, u + 0.08, 1.6, 1.85, 2, K.white, K.white, 0);
+      }
+      noTrees.push(worldRing(f, -hu - 1, -hv - 1, hu + 1, hv + 1));
+      return f;
+    };
+    const f1 = pitch(183.6, -2433.5, 14.15, 7.35);
+    pitch(183.7, -2453.8, 11.95, 7.9);
+    const fenceRing = [f1.xy(-15.2, 8.3), f1.xy(17, 8.3), f1.xy(17, -28.4), f1.xy(-15.2, -28.4)];
+    fence([...fenceRing, fenceRing[0]], 4, [0.2, 0.3, 0.24], { gap: 3.5, gates: [f1.xy(-15.2, -9.5)], gateHalf: 1.6 });
+    for (const [u, v] of [[-15.2, 8.3], [17, 8.3], [17, -28.4], [-15.2, -28.4]]) {
+      const [x, y] = f1.xy(u, v);
+      const q = frame(x, y, -12.5);
+      q.box(-0.2, -0.2, 0.2, 0.2, 0, 10, K.gray, K.gray, 0.6);
+      q.box(-0.8, -0.4, 0.8, 0.4, 10, 10.6, K.grayDark, K.white, 0);
+    }
+
+    edits.push({ ring: school, remove: true });
+    edits.push({ ring: lawnRing, remove: true });
+    edits.push({ ring: worldRing(fc, -20, -15, 25, 15), remove: true });
+    edits.push({ ring: [[-39, -2517], [-45, -2547], [-41, -2553], [60, -2574], [68, -2541]], remove: true });
+    edits.push({ ring: worldRing(fs, -19, -11, 19, 12), remove: true });
+  }
+
   bomberos();
   capilla();
   plazaFence();
@@ -663,5 +897,6 @@ export function buildHitos(ctx) {
   madreAna();
   sar();
   lagunaSur();
+  estrellaLagunaSur();
   return { edits, noTrees, trees };
 }
