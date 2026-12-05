@@ -129,6 +129,7 @@ export function buildHitos(ctx) {
   const { S, height, drape, plaza } = ctx;
   const edits = [];
   const noTrees = [];
+  const trees = []; // [x, y, size] added to the map's tree field (it drops those inside a noTrees ring)
   const frame = (cx, cy, deg) => new Frame(S, height, cx, cy, deg);
   const worldRing = (f, u0, v0, u1, v1) => [f.xy(u0, v0), f.xy(u1, v0), f.xy(u1, v1), f.xy(u0, v1)];
 
@@ -446,6 +447,213 @@ export function buildHitos(ctx) {
     edits.push({ paint: [145, -100, 172, -78], wall: [0.94, 0.94, 0.92], roof: [0.74, 0.75, 0.76] });
   }
 
+  // ---- Pudahuel Sur: Av. La Laguna Sur, Isla Grande de Tierra del Fuego y Víctor Jara --------------------------------
+  // Source: the author's description (the CESFAM Dr. Gustavo Molina, the Escuela Juanita Fernández behind it; across
+  // Tierra del Fuego a jardín infantil on the corner of Laguna Sur, the Colegio Gerónimo de Alderete, and courts along
+  // Víctor Jara, the first one roofed), OSM (SAPU w385508286, pitches w606519711-714, school and clinic nodes) and the
+  // Esri satellite image (z18, ~2015-2020). Measured: every footprint and court from the image, against the grid marks
+  // (±2 m). Guessed: all heights (one storey 3.5-4.5 m, two storeys ~7 m, gyms 8-9 m), wall colours, windows, the
+  // roofed court's open sides, the jardín's coloured panels and play yard, the fences.
+  // A gable building in frame f: walls up to h, ridge rh higher along u (ridge "u") or along v (ridge "v").
+  function gable(f, u0, v0, u1, v1, h, rh, wall, roof, roof2, ridge = "v", ov = 0.4) {
+    f.box(u0, v0, u1, v1, 0, h, wall, null);
+    if (ridge === "v") {
+      const um = (u0 + u1) / 2;
+      quad(S, f.P(u0 - ov, v0 - ov, h - 0.12), f.P(um, v0 - ov, h + rh), f.P(um, v1 + ov, h + rh), f.P(u0 - ov, v1 + ov, h - 0.12), roof, [0, 1, 0]);
+      quad(S, f.P(um, v0 - ov, h + rh), f.P(u1 + ov, v0 - ov, h - 0.12), f.P(u1 + ov, v1 + ov, h - 0.12), f.P(um, v1 + ov, h + rh), roof2, [0, 1, 0]);
+      quad(S, f.P(u0, v0, h), f.P(u1, v0, h), f.P(um, v0, h + rh), f.P(um, v0, h + rh), wall, f.dir("v", -1));
+      quad(S, f.P(u0, v1, h), f.P(u1, v1, h), f.P(um, v1, h + rh), f.P(um, v1, h + rh), wall, f.dir("v", 1));
+    } else {
+      const vm = (v0 + v1) / 2;
+      quad(S, f.P(u0 - ov, v0 - ov, h - 0.12), f.P(u1 + ov, v0 - ov, h - 0.12), f.P(u1 + ov, vm, h + rh), f.P(u0 - ov, vm, h + rh), roof, [0, 1, 0]);
+      quad(S, f.P(u0 - ov, vm, h + rh), f.P(u1 + ov, vm, h + rh), f.P(u1 + ov, v1 + ov, h - 0.12), f.P(u0 - ov, v1 + ov, h - 0.12), roof2, [0, 1, 0]);
+      quad(S, f.P(u0, v0, h), f.P(u0, v1, h), f.P(u0, vm, h + rh), f.P(u0, vm, h + rh), wall, f.dir("u", -1));
+      quad(S, f.P(u1, v0, h), f.P(u1, v1, h), f.P(u1, vm, h + rh), f.P(u1, vm, h + rh), wall, f.dir("u", 1));
+    }
+  }
+
+  // A court in frame f, centred at (0, 0): surface, a white border 0.4 m inside its edge and a centre line.
+  function court(f, hu, hv, surface, { line = K.white, lift = 0.44, inner = null } = {}) {
+    drape(worldRing(f, -hu, -hv, hu, hv), surface, lift);
+    if (inner) {
+      drape(worldRing(f, -inner[0], -inner[1], inner[0], inner[1]), inner[2], lift + 0.03);
+      hu = inner[0];
+      hv = inner[1];
+    }
+    const t = 0.4;
+    const m = 0.6;
+    const L = lift + 0.06;
+    drape(worldRing(f, -hu + m, -hv + m, hu - m, -hv + m + t), line, L);
+    drape(worldRing(f, -hu + m, hv - m - t, hu - m, hv - m), line, L);
+    drape(worldRing(f, -hu + m, -hv + m, -hu + m + t, hv - m), line, L);
+    drape(worldRing(f, hu - m - t, -hv + m, hu - m, hv - m), line, L);
+    drape(worldRing(f, -hu + m, -t / 2, hu - m, t / 2), line, L);
+  }
+
+  function car(x, y, deg, color) {
+    const f = frame(x, y, deg);
+    f.box(-2.15, -0.9, 2.15, 0.9, 0, 0.8, color, color, 0.3);
+    f.box(-1.2, -0.8, 1.0, 0.8, 0.8, 1.38, K.glass, color, 0);
+  }
+
+  function lagunaSur() {
+    const CAR = [[0.93, 0.93, 0.91], [0.72, 0.74, 0.76], [0.45, 0.47, 0.49], [0.13, 0.13, 0.14], [0.68, 0.13, 0.11], [0.16, 0.23, 0.43]];
+    const paved = [0.74, 0.72, 0.67];
+    const asphalt = [0.42, 0.41, 0.39];
+    const dirt = [0.78, 0.7, 0.55];
+    const wallWhite = [0.92, 0.9, 0.85];
+    const roofGrey = [0.66, 0.68, 0.69];
+    const roofGrey2 = [0.6, 0.62, 0.63];
+    const blockWest = [[-821, -2373], [-816, -2342], [-830, -2271], [-827, -2239], [-833, -2235], [-889, -2222], [-917, -2353], [-823, -2374]];
+    const blockEast = [[-684, -2270], [-814, -2239], [-821, -2244], [-823, -2275], [-810, -2337], [-811, -2373], [-805, -2379], [-714, -2399], [-689, -2292]];
+    const box = (x0, y0, x1, y1, h, wall, roof) => {
+      const f = frame((x0 + x1) / 2, (y0 + y1) / 2, 0);
+      f.box(-(x1 - x0) / 2, -(y1 - y0) / 2, (x1 - x0) / 2, (y1 - y0) / 2, 0, h, wall, roof);
+      noTrees.push([[x0 - 1, y0 - 1], [x1 + 1, y0 - 1], [x1 + 1, y1 + 1], [x0 - 1, y1 + 1]]);
+      return f;
+    };
+    const ground = (x0, y0, x1, y1, color, lift = 0.42) => drape([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], color, lift);
+
+    // West block: paved school and clinic grounds, the dirt yard with trees north of the gym (OSM w655498579).
+    drape(blockWest, paved, 0.38);
+    drape([[-893, -2266], [-842, -2277], [-833, -2239], [-885, -2228]], dirt, 0.42);
+    ground(-904, -2370, -889, -2322, asphalt);
+
+    // CESFAM Dr. Gustavo Molina: one storey, a comb of four green gable roofs open to the south (the satellite image).
+    const green = [0.43, 0.56, 0.47];
+    const green2 = [0.37, 0.5, 0.41];
+    const fc = frame(-866, -2339, 0);
+    gable(fc, -22, 8, 18, 18, 4.2, 1.5, wallWhite, green, green2, "u");
+    for (const u of [-22, -6, 10]) gable(fc, u, -18, u + 11, 8, 4.0, 1.5, wallWhite, green, green2, "v");
+    for (const u of [-22, -6, 10]) windows(fc, "v", -18, -1, u, u + 11, [[1.0, 2.3]], { pitch: 3.2, w: 1.6, glass: K.glass });
+    fc.face("v", -18, -1, -18.6, -14.4, 0, 2.6, K.glass, 0.09); // entrance of the west wing
+    fc.box(-19.5, -21.5, -13.5, -18, 2.9, 3.2, K.white, K.whiteShade, 0); // canopy
+    noTrees.push(worldRing(fc, -24, -20, 20, 20));
+    box(-897, -2349, -889, -2333, 3.4, wallWhite, [0.82, 0.82, 0.8]);
+    box(-844, -2345, -834, -2334, 3.5, wallWhite, [0.35, 0.37, 0.38]);
+    box(-844, -2352, -836, -2346, 3.0, wallWhite, [0.8, 0.8, 0.78]);
+    court(frame(-839, -2358.5, 0), 6, 5, [0.36, 0.55, 0.35]);
+    for (let k = 0; k < 7; k += 1) car(-898, -2328 - k * 5.6, 0, CAR[(k * 5) % CAR.length]);
+
+    // Escuela Juanita Fernández Solar, behind the clinic: a gym with a big grey roof, white two-storey pavilions
+    // around a dark roofed patio, a low tan block on the clinic's side and a blue-roofed shed on the west edge.
+    box(-888, -2294, -853, -2269, 8, [0.86, 0.84, 0.78], [0.74, 0.74, 0.72]);
+    const fw = frame(-881, -2305.5, 0);
+    gable(fw, -8, -11.5, 8, 11.5, 6.6, 1.4, wallWhite, roofGrey, roofGrey2, "v");
+    windows(fw, "u", 8, 1, -11.5, 11.5, [[1.0, 2.4], [4.2, 5.6]], { pitch: 3.2, w: 1.6 });
+    noTrees.push(worldRing(fw, -9, -12.5, 9, 12.5));
+    box(-898, -2320, -890, -2292, 3.2, [0.8, 0.8, 0.78], [0.25, 0.38, 0.62]);
+    const fp = frame(-854, -2301.5, 0); // the roofed patio: a dark roof on posts
+    for (const u of [-11.5, 0, 11.5]) for (const v of [-5, 5]) fp.box(u - 0.2, v - 0.2, u + 0.2, v + 0.2, 0, 4.6, K.grayDark, K.grayDark, 0.5);
+    fp.box(-12, -5.5, 12, 5.5, 4.6, 4.9, K.grayDark, [0.36, 0.38, 0.4], 0);
+    noTrees.push(worldRing(fp, -13, -6.5, 13, 6.5));
+    box(-866, -2321, -841, -2307, 4, [0.88, 0.84, 0.74], [0.72, 0.66, 0.55]);
+    const fe = frame(-834.5, -2308.5, 0);
+    gable(fe, -6.5, -16.5, 6.5, 16.5, 7, 1.2, wallWhite, roofGrey, roofGrey2, "v");
+    windows(fe, "u", 6.5, 1, -16.5, 16.5, [[1.0, 2.4], [4.4, 5.8]], { pitch: 3.2, w: 1.6 });
+    windows(fe, "u", -6.5, -1, -16.5, 16.5, [[1.0, 2.4], [4.4, 5.8]], { pitch: 3.2, w: 1.6 });
+    noTrees.push(worldRing(fe, -7.5, -17.5, 7.5, 17.5));
+    fence([[-828, -2240], [-822, -2271], [-816, -2343], [-821, -2372]], 2.2, K.iron, { gap: 3, gates: [[-819, -2300]], gateHalf: 2.5 });
+
+    // East block: the tree strip along Tierra del Fuego on bare ground; the school yards paved.
+    drape(blockEast, [0.66, 0.64, 0.5], 0.38);
+    drape([[-772, -2316], [-702, -2296], [-714, -2398], [-776, -2385]], paved, 0.42);
+
+    // Courts along Víctor Jara, at the street's angle (-14 deg), from Tierra del Fuego: the roofed one, the blue
+    // tennis court in a green surround (OSM w606519714), a grey-brown multicourt and two of red clay (w606519711-713).
+    const deg = -14;
+    const fk = frame(-784.4, -2269.4, deg);
+    court(fk, 10, 17, [0.32, 0.5, 0.38]);
+    for (const u of [-10, 10]) for (let v = -17; v <= 17.01; v += 5.67) fk.box(u - 0.25, v - 0.25, u + 0.25, v + 0.25, 0, 8.4, [0.55, 0.57, 0.58], null, 0.5);
+    fk.box(-10, -17.3, 10, -17, 0, 1.1, K.concrete, K.concrete, 0.5);
+    fk.box(-10, 17, 10, 17.3, 0, 1.1, K.concrete, K.concrete, 0.5);
+    const roofed = [0.8, 0.81, 0.8];
+    const roofed2 = [0.73, 0.74, 0.73];
+    quad(S, fk.P(-10.8, -17.8, 8.4), fk.P(0, -17.8, 9.6), fk.P(0, 17.8, 9.6), fk.P(-10.8, 17.8, 8.4), roofed, [0, 1, 0]);
+    quad(S, fk.P(0, -17.8, 9.6), fk.P(10.8, -17.8, 8.4), fk.P(10.8, 17.8, 8.4), fk.P(0, 17.8, 9.6), roofed2, [0, 1, 0]);
+    noTrees.push(worldRing(fk, -11.5, -18.5, 11.5, 18.5));
+    const courts = [
+      [-766, -2274, [0.33, 0.5, 0.4], [4.6, 11.5, [0.25, 0.4, 0.66]]],
+      [-746.75, -2278.25, [0.56, 0.52, 0.47], null],
+      [-726.75, -2283, [0.71, 0.45, 0.36], null],
+      [-706.25, -2287.5, [0.71, 0.45, 0.36], null],
+    ];
+    for (const [x, y, surface, inner] of courts) {
+      const f = frame(x, y, deg);
+      court(f, 8.4, 16.4, surface, { inner });
+      noTrees.push(worldRing(f, -9, -17, 9, 17));
+    }
+    const fn = frame(-736, -2280.8, deg); // chain-link fence along the row of open courts
+    fence([fn.xy(-38.5, 17), fn.xy(41, 17)], 3, [0.2, 0.3, 0.24], { gap: 4, gates: [fn.xy(0, 17)], gateHalf: 2 });
+    fence([fn.xy(-38.5, -17), fn.xy(41, -17)], 3, [0.2, 0.3, 0.24], { gap: 4 });
+
+    // A small green-roofed building behind the roofed court.
+    box(-807, -2309, -793, -2302, 3, wallWhite, [0.4, 0.5, 0.42]);
+
+    // Jardín infantil, towards the corner of Laguna Sur and Tierra del Fuego: one white storey with a blue-roofed hall,
+    // coloured panels on its walls, a play yard on rubber floor and the parking by the corner.
+    const fj = box(-804, -2339, -776, -2313, 3.4, wallWhite, [0.85, 0.84, 0.8]);
+    fj.box(-7, -12, 8, 1, 3.4, 4.4, wallWhite, [0.22, 0.4, 0.66], 0);
+    const colours = [[0.93, 0.7, 0.14], [0.36, 0.62, 0.3], [0.8, 0.24, 0.2], [0.2, 0.45, 0.75]];
+    for (let k = 0; k < 6; k += 1) fj.face("v", -13, -1, -12 + k * 4.2, -9.6 + k * 4.2, 0.6, 2.8, colours[k % 4], 0.06);
+    for (let k = 0; k < 5; k += 1) fj.face("u", -14, -1, -11 + k * 4.6, -8.6 + k * 4.6, 0.6, 2.8, colours[(k + 1) % 4], 0.06);
+    fj.face("v", -13, -1, 3, 5.4, 0, 2.5, K.woodDark, 0.09);
+    ground(-801, -2349, -782, -2340, [0.75, 0.45, 0.35], 0.46);
+    const play = frame(-791, -2344.5, 0);
+    play.box(-3, -1.5, 0, 1.5, 0, 2.2, colours[0], colours[2]);
+    play.box(0, -0.6, 4, 0.6, 1.0, 1.3, colours[1], colours[1], 0);
+    play.box(4, -1.2, 6, 1.2, 0, 1.6, colours[3], colours[3]);
+    noTrees.push([[-802, -2350], [-781, -2350], [-781, -2339], [-802, -2339]]);
+    ground(-807, -2361, -790, -2349, asphalt, 0.46);
+    for (let k = 0; k < 3; k += 1) car(-803 + k * 5.2, -2355, 90, CAR[(k * 2 + 1) % CAR.length]);
+    noTrees.push([[-808, -2362], [-789, -2362], [-789, -2348], [-808, -2348]]);
+    fence([[-806, -2349], [-781, -2349]], 1.8, [0.36, 0.62, 0.3], { gap: 2.5, gates: [[-795, -2349]], gateHalf: 1.6 });
+
+    // Colegio Polivalente Gerónimo de Alderete: a long two-storey block to the north, the gym (tan roof) to the west,
+    // a paved courtyard with a red court, a block on each of the east and south sides; a red court under a half roof
+    // and the parking behind the north block.
+    const school = (x0, y0, x1, y1, h, faces) => {
+      const f = frame((x0 + x1) / 2, (y0 + y1) / 2, 0);
+      const w = (x1 - x0) / 2;
+      const d = (y1 - y0) / 2;
+      gable(f, -w, -d, w, d, h, 1.1, wallWhite, [0.78, 0.78, 0.76], [0.7, 0.71, 0.7], w > d ? "u" : "v");
+      const floors = h > 5 ? [[1.0, 2.4], [4.4, 5.8]] : [[1.0, 2.4]];
+      if (faces.includes("N")) windows(f, "v", d, 1, -w, w, floors);
+      if (faces.includes("S")) windows(f, "v", -d, -1, -w, w, floors);
+      if (faces.includes("E")) windows(f, "u", w, 1, -d, d, floors);
+      if (faces.includes("W")) windows(f, "u", -w, -1, -d, d, floors);
+      noTrees.push(worldRing(f, -w - 1, -d - 1, w + 1, d + 1));
+    };
+    school(-766, -2341, -707, -2321, 7.2, "NS");
+    school(-726, -2368, -709, -2344, 7.2, "W");
+    school(-776, -2381, -716, -2368, 7.2, "NS");
+    box(-775, -2366, -747, -2343, 9, [0.88, 0.84, 0.74], [0.68, 0.61, 0.5]);
+    court(frame(-734.5, -2356.5, 0), 6.5, 7.5, [0.71, 0.45, 0.36]);
+    court(frame(-741, -2310, 0), 9, 8, [0.71, 0.45, 0.36]);
+    const fs = frame(-756, -2311, 0);
+    fs.shed(-6, -9, 6, 9, 7.5, 5.5, [0.6, 0.62, 0.63], [0.62, 0.64, 0.66]);
+    noTrees.push(worldRing(fs, -7, -10, 18, 10));
+    ground(-728, -2319, -702, -2305, asphalt, 0.46);
+    for (let k = 0; k < 5; k += 1) car(-724 + k * 5, -2312, 90, CAR[(k * 3) % CAR.length]);
+    noTrees.push([[-729, -2320], [-701, -2320], [-701, -2304], [-729, -2304]]);
+
+    // The trees of the satellite image: the dense grove along Tierra del Fuego (both sides, and filling the east
+    // block's strip up to Laguna Sur) and the row in front of the clinic on Laguna Sur.
+    const jitter = (x, y) => Math.sin(x * 12.9898 + y * 78.233) * 1.6;
+    for (let y = -2372; y <= -2240; y += 6.5) {
+      const tx = (yy, x0, y0, x1, y1) => x0 + ((yy - y0) * (x1 - x0)) / (y1 - y0);
+      trees.push([tx(y, -828, -2240, -822, -2372) + jitter(y, 1) * 0.4, y, 3]);
+      trees.push([tx(y, -812, -2240, -806, -2372) + jitter(y, 2) * 0.4, y + 3, 3]);
+    }
+    for (let x = -804; x <= -788; x += 7) {
+      for (let y = -2368; y <= -2292; y += 7) trees.push([x + jitter(x, y), y + jitter(y, x), 3]);
+    }
+    for (let x = -905; x <= -830; x += 7) trees.push([x, -2335 + ((x + 1037) * -44) / 219 + 6.5 + jitter(x, 3) * 0.3, 3]);
+
+    edits.push({ ring: blockWest, remove: true });
+    edits.push({ ring: blockEast, remove: true });
+  }
+
   bomberos();
   capilla();
   plazaFence();
@@ -454,5 +662,6 @@ export function buildHitos(ctx) {
   santaBeatriz();
   madreAna();
   sar();
-  return { edits, noTrees };
+  lagunaSur();
+  return { edits, noTrees, trees };
 }

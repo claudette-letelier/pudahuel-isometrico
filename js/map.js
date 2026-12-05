@@ -1,4 +1,4 @@
-import { buildHitos } from "./hitos.js?v=50";
+import { buildHitos } from "./hitos.js?v=54";
 const EL = Math.PI / 6;
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -803,12 +803,17 @@ export class IsoMap {
       plaza: PLAZA,
     });
     this._hitoEdits = hitos.edits;
+    // A landmark clears the generic buildings and generated houses whose centre falls in its rect or its ring (a whole
+    // block, when the block's edges are not square to the grid).
+    const removed = (x, y) =>
+      hitos.edits.some((e) => e.remove && (e.ring ? pointInRing(x, y, e.ring) : x >= e.rect[0] && x <= e.rect[2] && y >= e.rect[1] && y <= e.rect[3]));
     this._hitoNoTrees = hitos.noTrees;
+    this._hitoTrees = hitos.trees || [];
     for (const building of city.buildings || []) {
       let ring = building.p;
       let [cx, cy] = centroid(ring);
       if (pointInRing(cx, cy, PERSA)) continue;
-      if (hitos.edits.some((e) => e.remove && cx >= e.rect[0] && cx <= e.rect[2] && cy >= e.rect[1] && cy <= e.rect[3])) continue;
+      if (removed(cx, cy)) continue;
       const trim = hitos.edits.find((e) => e.keep && pointInRing(e.at[0], e.at[1], ring));
       if (trim) {
         ring = clipToRect(ring, ...trim.keep);
@@ -827,7 +832,7 @@ export class IsoMap {
     }
     const patios = [[0.74, 0.67, 0.52], [0.68, 0.7, 0.48], [0.78, 0.72, 0.58]];
     for (const house of city.houses || []) {
-      if (pointInRing(house.c[0], house.c[1], PERSA)) continue;
+      if (pointInRing(house.c[0], house.c[1], PERSA) || removed(house.c[0], house.c[1])) continue;
       const groundY = this._height(house.c[0], house.c[1]);
       const style = barrios.styleAt(house.c[0], house.c[1]);
       const patio = style.lawn ? LAWN[house.r % LAWN.length] : patios[house.r % patios.length];
@@ -867,7 +872,7 @@ export class IsoMap {
     this.hitos.receiveShadow = true;
     const trees = (city.trees || []).filter(([x, y]) => !pointInRing(x, y, PLAZA) && !pointInRing(x, y, PERSA) && !(this._noTrees || []).some((ring) => pointInRing(x, y, ring)));
     const blocked = this._hitoNoTrees || [];
-    this.trees = this._treeField(trees.concat(this._plazaTrees(), this._streetTrees || []).filter(([x, y]) => !blocked.some((ring) => pointInRing(x, y, ring))));
+    this.trees = this._treeField(trees.concat(this._plazaTrees(), this._streetTrees || [], this._hitoTrees || []).filter(([x, y]) => !blocked.some((ring) => pointInRing(x, y, ring))));
     this.scene.add(this.terrain, this.edge, this.ground, this.waterMesh, this.buildings, this.hitos, this.cars);
     if (this.trees) this.scene.add(this.trees);
   }
@@ -1083,27 +1088,52 @@ export class IsoMap {
         }
       }
     }
+    // Each class as a weight, blurred twice over 3×3 nodes: a hard 0/1 per node drew the edges of the classes as a
+    // 40 m staircase (worst on the pits, pale against the hills).
+    const blur = (src) => {
+      let a = src;
+      for (let pass = 0; pass < 2; pass += 1) {
+        const out = new Float32Array(nx * ny);
+        for (let j = 0; j < ny; j += 1) {
+          for (let i = 0; i < nx; i += 1) {
+            let m = 0;
+            for (let dj = -1; dj <= 1; dj += 1) {
+              const jj = Math.min(ny - 1, Math.max(0, j + dj)) * nx;
+              for (let di = -1; di <= 1; di += 1) m += a[jj + Math.min(nx - 1, Math.max(0, i + di))];
+            }
+            out[j * nx + i] = m / 9;
+          }
+        }
+        a = out;
+      }
+      return a;
+    };
+    const weight = (c) => blur(Float32Array.from(kind, (v) => (v === c ? 1 : 0)));
+    const wForest = weight(1);
+    const wScrub = weight(2);
+    const wMeadow = weight(3);
+    const wPit = weight(4);
     const field = hexRgb("#BDB98A");
     const scrub = [hexRgb("#8FA05E"), hexRgb("#7E9153")];
     const forest = [hexRgb("#5F7A45"), hexRgb("#55703F")];
     const dry = hexRgb("#A9A26C");
     const meadow = hexRgb("#B7B884");
-    const pit = hexRgb("#CFC7B0");
+    // Quarries in an earth tone near the field's (Talca's gravel, darkened): they read as bare ground, not as a stain.
+    const pit = hexRgb("#B9A983");
     const col = new Float32Array(nx * ny * 3);
+    const mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
     for (let j = 0; j < ny; j += 1) {
       for (let i = 0; i < nx; i += 1) {
         const k = j * nx + i;
         const x = o[0] + i * s;
         const y = o[1] + j * s;
         const n = 0.5 + 0.5 * Math.sin(x * 0.013 + y * 0.021) * Math.cos(x * 0.007 - y * 0.011);
-        const flat = kind[k] === 3 ? meadow : kind[k] === 4 ? pit : field;
+        const flat = mix(mix(field, meadow, wMeadow[k]), pit, wPit[k]);
         const hi = Math.max(0, Math.min(1, (real[k] - 120) / 380)) * 0.6;
-        const green = kind[k] === 1 ? forest[n > 0.5 ? 0 : 1] : scrub[n > 0.5 ? 0 : 1];
-        const wildTone = [0, 1, 2].map((c) => green[c] * (1 - hi) + dry[c] * hi);
-        let w = wild[k];
-        if (kind[k] === 1) w = Math.max(w, 0.95);
-        else if (kind[k] === 2) w = Math.max(w, 0.8);
-        else if (kind[k] === 4) w = Math.min(w, 0.2);
+        const green = mix(scrub[n > 0.5 ? 0 : 1], forest[n > 0.5 ? 0 : 1], Math.min(1, wForest[k] * 1.4));
+        const wildTone = mix(green, dry, hi);
+        let w = Math.max(wild[k], wForest[k] * 0.95, wScrub[k] * 0.8);
+        w *= 1 - 0.8 * wPit[k];
         const f = 0.94 + 0.12 * n;
         for (let c = 0; c < 3; c += 1) col[k * 3 + c] = (flat[c] * (1 - w) + wildTone[c] * w) * f;
       }
@@ -1861,7 +1891,7 @@ export class IsoMap {
     for (const building of city.buildings || []) {
       if (building.g) continue;
       const [cx, cy] = centroid(building.p);
-      if (gone.some((e) => cx >= e.rect[0] && cx <= e.rect[2] && cy >= e.rect[1] && cy <= e.rect[3])) continue;
+      if (gone.some((e) => (e.ring ? pointInRing(cx, cy, e.ring) : cx >= e.rect[0] && cx <= e.rect[2] && cy >= e.rect[1] && cy <= e.rect[3]))) continue;
       add(building.p, cx, cy);
     }
     for (const house of city.houses || []) {
