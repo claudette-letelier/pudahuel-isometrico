@@ -46,7 +46,7 @@ const K = {
   gantzRoof: [0.5, 0.45, 0.4],
 };
 
-function quad(S, a, b, c, d, color, n) {
+export function quad(S, a, b, c, d, color, n) {
   const ux = b[0] - a[0];
   const uy = b[1] - a[1];
   const uz = b[2] - a[2];
@@ -67,7 +67,7 @@ function quad(S, a, b, c, d, color, n) {
 
 // Local frame of a landmark: origin (cx, cy) in grid metres, u axis at `deg` degrees from east, v 90 degrees to its
 // left, h up from the ground at the origin (h0). P(u, v, h) gives the three.js position (x, y, -north).
-class Frame {
+export class Frame {
   constructor(S, height, cx, cy, deg) {
     this.S = S;
     this.cx = cx;
@@ -791,8 +791,25 @@ export function buildHitos(ctx) {
     for (let k = 0; k < 9; k += 1) drape(worldRing(fm, -22.6 + k * 5.6, -14.2, -22.3 + k * 5.6, -8.8), K.white, 0.44);
     fence([fm.xy(-26, 8.6), fm.xy(-26, -18), fm.xy(26, -18), fm.xy(26, 8.6)], 2.0, [0.2, 0.3, 0.24], { gap: 2.8, gates: [fm.xy(-12, -18), fm.xy(12, -18)], gateHalf: 3 });
     noTrees.push(worldRing(fm, -26.5, -18.5, 26.5, 9));
-    // The fenced dirt lot between the mall and the fire station.
-    drape(worldRing(fm, 26.5, -18, 47, 6), dirt, 0.4);
+    // The plaza between the mall and the fire station (the author: a plaza with grass and a playground): lawns around
+    // a cross of paths, the playground on rubber floor, benches and trees. Guessed: the layout.
+    drape(worldRing(fm, 26.5, -18, 57, 6), grass, 0.4);
+    drape(worldRing(fm, 26.5, -7.6, 57, -4.4), dirt, 0.44);
+    drape(worldRing(fm, 40.2, -18, 43.4, 6), dirt, 0.44);
+    drape(worldRing(fm, 44.5, -3.4, 56, 5), [0.75, 0.42, 0.33], 0.45); // playground floor
+    const ppc = [[0.93, 0.7, 0.14], [0.36, 0.62, 0.3], [0.8, 0.24, 0.2], [0.2, 0.45, 0.75]];
+    fm.box(46, -1.5, 49.5, 2, 0, 2.4, ppc[3], ppc[2]); // tower with its roof
+    fm.box(49.5, -0.1, 53, 0.9, 0.9, 1.2, ppc[0], ppc[0], 0); // slide
+    fm.box(53.5, 1.5, 54, 2, 0, 2.2, ppc[1], ppc[1]); // swing frame
+    fm.box(53.5, 4, 54, 4.5, 0, 2.2, ppc[1], ppc[1]);
+    fm.box(53.5, 1.5, 54, 4.5, 2.0, 2.2, ppc[1], ppc[1], 0);
+    fm.box(47, -3, 48, -2, 0, 0.8, ppc[2], ppc[2]); // spring rider
+    for (const u of [30, 35, 47, 52]) fm.box(u, -9.2, u + 1.8, -8.6, 0.4, 0.75, K.wood, K.wood, 0.4); // benches
+    noTrees.push(worldRing(fm, 44, -3.9, 56.5, 5.5));
+    for (const [u, v] of [[30, 2], [36, 3], [31, -14], [37, -12], [47, -13], [53, -15], [55, -10], [29, -9.5]]) {
+      const [x, y] = fm.xy(u, v);
+      trees.push([x, y, 3]);
+    }
 
     // Octava Compañía de Bomberos: a red two-storey hall with two black gates on Laguna Sur, a lower red block behind.
     const fb = frame(54.25, -2551.95, -13.85);

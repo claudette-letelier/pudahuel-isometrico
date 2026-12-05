@@ -1,4 +1,5 @@
-import { buildHitos } from "./hitos.js?v=56";
+import { buildHitos } from "./hitos.js?v=60";
+import { buildPareadas } from "./pareadas.js?v=1";
 const EL = Math.PI / 6;
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -810,11 +811,14 @@ export class IsoMap {
     this._hitoNoTrees = hitos.noTrees;
     this._hitoTrees = hitos.trees || [];
     this._hitoClear = hitos.edits.filter((e) => e.clearTrees).map((e) => e.clearTrees);
+    // Pudahuel Sur: rows of twin houses on lots along the residential blocks (js/pareadas.js) replace the generic ones.
+    const pareadas = buildPareadas({ S: hitosBucket, ground, height: (x, y) => this._height(x, y), city, removed });
+    this._pareadas = pareadas;
     for (const building of city.buildings || []) {
       let ring = building.p;
       let [cx, cy] = centroid(ring);
       if (pointInRing(cx, cy, PERSA)) continue;
-      if (removed(cx, cy)) continue;
+      if (removed(cx, cy) || pareadas.skip.has(building)) continue;
       const trim = hitos.edits.find((e) => e.keep && pointInRing(e.at[0], e.at[1], ring));
       if (trim) {
         ring = clipToRect(ring, ...trim.keep);
@@ -833,7 +837,7 @@ export class IsoMap {
     }
     const patios = [[0.74, 0.67, 0.52], [0.68, 0.7, 0.48], [0.78, 0.72, 0.58]];
     for (const house of city.houses || []) {
-      if (pointInRing(house.c[0], house.c[1], PERSA) || removed(house.c[0], house.c[1])) continue;
+      if (pointInRing(house.c[0], house.c[1], PERSA) || removed(house.c[0], house.c[1]) || pareadas.skip.has(house)) continue;
       const groundY = this._height(house.c[0], house.c[1]);
       const style = barrios.styleAt(house.c[0], house.c[1]);
       const patio = style.lawn ? LAWN[house.r % LAWN.length] : patios[house.r % patios.length];
@@ -875,7 +879,8 @@ export class IsoMap {
     const blocked = this._hitoNoTrees || [];
     // clearTrees rings drop the generic trees (data and street rows) but keep the hand-placed ones of the hitos.
     const cleared = this._hitoClear || [];
-    const generic = trees.concat(this._plazaTrees(), this._streetTrees || []).filter(([x, y]) => !cleared.some((ring) => pointInRing(x, y, ring)));
+    const onLot = this._pareadas ? this._pareadas.onLot : () => false;
+    const generic = trees.concat(this._plazaTrees(), this._streetTrees || []).filter(([x, y]) => !onLot(x, y) && !cleared.some((ring) => pointInRing(x, y, ring)));
     this.trees = this._treeField(generic.concat(this._hitoTrees || []).filter(([x, y]) => !blocked.some((ring) => pointInRing(x, y, ring))));
     this.scene.add(this.terrain, this.edge, this.ground, this.waterMesh, this.buildings, this.hitos, this.cars);
     if (this.trees) this.scene.add(this.trees);
@@ -1892,13 +1897,15 @@ export class IsoMap {
       items.push(item);
     };
     const gone = (this._hitoEdits || []).filter((e) => e.remove);
+    const replaced = this._pareadas ? this._pareadas.skip : new Set();
     for (const building of city.buildings || []) {
-      if (building.g) continue;
+      if (building.g || replaced.has(building)) continue;
       const [cx, cy] = centroid(building.p);
       if (gone.some((e) => (e.ring ? pointInRing(cx, cy, e.ring) : cx >= e.rect[0] && cx <= e.rect[2] && cy >= e.rect[1] && cy <= e.rect[3]))) continue;
       add(building.p, cx, cy);
     }
     for (const house of city.houses || []) {
+      if (replaced.has(house)) continue;
       const c = Math.cos(house.a);
       const s = Math.sin(house.a);
       const ring = [

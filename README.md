@@ -12,7 +12,8 @@ Sigue la metodología y la estética de [Talca Isométrica](https://github.com/e
 - **Recorridos** (el casco de Las Barrancas, iglesias y cementerio, la comuna de hoy) y **9 sectores** para revisar la maqueta por partes (`#sector-casco`, `#sector-cerros`…).
 - **~62.000 edificios:** huellas de OpenStreetMap y de Microsoft Global ML Building Footprints, y casas generadas frente a la calle donde el censo muestra viviendas y no hay huella.
 - **Barrios** con techos y patios según su tipo (casco antiguo, población, villa), calles con veredas, pasos de cebra y autos estacionados, árboles de vereda y usos de suelo (canchas, estadio, parques, el persa de Teniente Cruz).
-- **Hitos modelados a mano** en el casco: la Plaza de Armas, Bomberos, colegios y otros (`js/hitos.js`).
+- **Hitos modelados a mano** en el casco y en Pudahuel Sur: la Plaza de Armas, Bomberos, colegios, el CESFAM Gustavo Molina, la esquina de La Estrella con Laguna Sur y otros (`js/hitos.js`).
+- **Casas pareadas en Pudahuel Sur:** hileras de casas gemelas de dos pisos en lotes de 6 m frente a cada calle, con su cajón de madera, cobertizo y reja (`js/pareadas.js`).
 - **Relieve real** con exageración logarítmica, y la cobertura de CONAF y la pendiente pintadas sobre él: pradera en el llano, matorral y bosque en las laderas.
 - **Vistas:** pixel art al acercarse, modo noche, giro en 90°, nombres de calles y diseño para móvil.
 
@@ -35,13 +36,14 @@ index.html              la página
 css/styles.css          estilos de la interfaz
 js/app.js               interfaz: capas, fichas, recorridos, sectores y enlaces (#id)
 js/map.js               el motor (three.js r128, cámara ortográfica): relieve, manzanas, calles, edificios, árboles, pines
-js/hitos.js             hitos modelados a mano en el casco
+js/hitos.js             hitos modelados a mano en el casco y en Pudahuel Sur
+js/pareadas.js          casas pareadas de Pudahuel Sur, en lotes a lo largo de cada manzana
 vendor/three.min.js     three.js r128
 data/scene.json         la escena: límite, relieve, manzanas, calles, edificios, casas, cobertura, árboles
 data/places.json        capas, lugares, recorridos y sectores (las fichas se corrigen aquí)
 data/usos.json          usos de suelo del casco (canchas, estadio, skatepark, parques)
 pipeline/               arma data/scene.json desde las fuentes (Python, biblioteca estándar)
-scripts/                arma data/places.json, data/city.json y data/usos.json desde OpenStreetMap
+scripts/                satelite.py (revisión satelital de un spot) y los que arman data/places.json, data/city.json y data/usos.json desde OpenStreetMap
 ```
 
 El sistema de coordenadas tiene su origen en la Plaza de Armas de Pudahuel, en metros, con x al este e y al norte (`loc()` en `pipeline/build_scene.py`).
